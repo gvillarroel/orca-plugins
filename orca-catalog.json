@@ -12,8 +12,30 @@
         "ref": "main",
         "path": "plugins/pi-durable"
       },
-      "description": "Recruit agents with Pi, use your workspace skills and tools in native Orca chat, and keep durable profiles and history.",
+      "description": "Browse agents recruited with Pi’s /skill:recruit command and open their native chats in your workspace.",
       "releases": [
+        {
+          "version": "0.5.0",
+          "commit": "75031ce3dbb39ebb48ded7148c5454ae9cf40cf0",
+          "contentHash": "4ca879907173503eb18ff89ed90e582f2f2eb58d4ba82c4767cfd9d41e453de8",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.278",
+          "name": "Pi Durable",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Pi Durable"
+            }
+          ],
+          "capabilities": [
+            "settings:own",
+            "storage:own",
+            "workspace:read",
+            "agent:read",
+            "agent:launch"
+          ],
+          "changelog": "Recruit with /skill:recruit in Pi Chat. Each agent gets an active definition file and appears automatically in the Orca roster."
+        },
         {
           "version": "0.4.0",
           "commit": "758749737cfbbfee4d67dae6d317f3f2513edd14",
