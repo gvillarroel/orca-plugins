@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createExternalRegistry } from './external.mjs';
 import { callLocal } from './local-client.mjs';
 import { createNativeChatHandler } from './native-chat.mjs';
+import { registerSetup } from './setup.mjs';
 
 export { callLocal } from './local-client.mjs';
 
@@ -71,6 +72,7 @@ export function createRosterHandler(load) {
 }
 
 export default function activate(orca) {
+  registerSetup(orca);
   async function external() {
     const { settings } = await orca.host.call('settings.get', {});
     const file = settings.connectionsFile?.trim() || '';
@@ -92,8 +94,11 @@ export default function activate(orca) {
       }
     }
     const managedOnline = local.status === 'fulfilled';
-    return { agents, warnings, managedOnline, models: managedOnline ? (local.value.models ?? ['demo']) : [],
-      managementVersion: managedOnline && local.value.managementVersion === 1 ? 1 : 0 };
+    return { agents, warnings, managedOnline, localSetup: process.platform === 'win32',
+      runtimeVersion: managedOnline ? local.value.runtimeVersion ?? '' : '',
+      models: managedOnline ? (local.value.models ?? ['demo']) : [],
+      managementVersion: managedOnline && local.value.managementVersion === 1 ? 1 : 0,
+      recruitmentVersion: managedOnline && local.value.recruitmentVersion === 1 ? 1 : 0 };
   }));
   async function profile({ id }, { signal }) {
     try {
@@ -114,7 +119,7 @@ export default function activate(orca) {
     const agent = await profile({ id }, context);
     return openNative(agent, { newChat: newChat === true, reviewId });
   });
-  for (const name of ['agents.create', 'agents.update', 'agents.delete', 'evolution.get',
+  for (const name of ['agents.create', 'agents.update', 'agents.delete', 'agents.draft', 'agents.draftStatus', 'evolution.get',
     'evolution.propose', 'evolution.apply', 'evolution.rollback', 'chat.read', 'chat.send']) {
     orca.panels.handle(name, async (params, { signal }) => {
       if (!params || typeof params !== 'object') throw new Error('Missing request parameters.');

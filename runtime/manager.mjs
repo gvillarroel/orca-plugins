@@ -11,6 +11,8 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import { acceptNativeResults, cancelNativeTurn, nativeContext, nativeExtension, pendingNativeRound, prepareNativeInput } from './native-tools.mjs';
 import { commitScriptReply, createEvolutionManager, evaluateForChat, evolutionIsRunning } from './evolution-state.mjs';
 import { demoEvolutionReply } from './evolution.mjs';
+import { activeNativeTurn, createNativeLedger } from './native-pi.mjs';
+import { createRecruitment } from './recruitment.mjs';
 
 const rosterDoc = defineDoc({
   kind: 'orca.agent-roster', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
@@ -213,6 +215,9 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
     return supportedModels.filter((model) => model === 'demo' || env[keys[model.split('/')[0]]]?.trim());
   }
   function newModel(model) {
+    // Pi chooses its physical model at dispatch time. Clear the server-side model
+    // on conversion so the service cannot send this profile to a previous provider.
+    if (model === 'pi') return null;
     if (!supportedModels.includes(model)) throw invalid('Select a supported model from the helper’s model list.');
     const ref = modelRef(model, models);
     if (model !== 'demo' && !env[keys[ref.provider]]?.trim()) {
@@ -233,15 +238,32 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
 
   const evolution = createEvolutionManager({
     root, harness, now, find: async (tx, id) => findProfile(await tx.doc(rosterDoc, root.id), id),
-    list: async () => (await profiles()).agents, availableModels, redact: redactError,
+    list: async () => (await profiles()).agents, availableModels: () => ['pi', ...availableModels()], redact: redactError,
     modelRef: model => model === 'demo' ? { provider: 'faux', modelId: 'faux-script-editor' } : modelRef(model, models),
   });
   try { await evolution.recover(); }
   catch (error) { await evolution.close(); await harness.close(context); throw error; }
 
+  const recruitment = createRecruitment();
   return {
     availableModels,
+    native: createNativeLedger({ harness, root, now, find: async (tx, id) => findProfile(await tx.doc(rosterDoc, root.id), id) }),
+    recruitment,
     evolution,
+
+    async canStopForUpgrade() {
+      if (recruitment.isRunning()) return false;
+      return root.commit(async tx => {
+        const { agents } = await tx.doc(rosterDoc, root.id);
+        for (const { conversationId } of agents) {
+          const live = await tx.doc(LiveDoc, conversationId);
+          const inbox = await tx.doc(InboxDoc, conversationId);
+          if (live.run || inbox.items.length || await activeNativeTurn(tx, conversationId, now()) ||
+              await evolutionIsRunning(tx, conversationId)) return false;
+        }
+        return true;
+      }, context);
+    },
 
     async list() {
       return (await profiles()).agents.map(publicProfile);
@@ -301,7 +323,9 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
         const profile = findProfile(roster, id);
         const live = await tx.doc(LiveDoc, profile.conversationId);
         const inbox = await tx.doc(InboxDoc, profile.conversationId);
-        if (live.run || inbox.items.length) throw invalid('Wait for the current turn to finish before deleting this agent.', 409);
+        if (live.run || inbox.items.length || await activeNativeTurn(tx, profile.conversationId, now())) {
+          throw invalid('Wait for the current turn to finish before deleting this agent.', 409);
+        }
         if (await evolutionIsRunning(tx, profile.conversationId)) {
           throw invalid('Wait for the current evolution to finish before deleting this agent.', 409);
         }
@@ -325,7 +349,10 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
         const changeModel = model !== undefined && model !== profile.model;
         if (changeInstructions || changeModel) {
           const live = await tx.doc(LiveDoc, profile.conversationId);
-          if (live.run) throw invalid('Wait for the current reply before editing this agent.', 409);
+          const inbox = await tx.doc(InboxDoc, profile.conversationId);
+          if (live.run || inbox.items.length || await activeNativeTurn(tx, profile.conversationId, now())) {
+            throw invalid('Wait for the current reply before editing this agent.', 409);
+          }
           const changes = {};
           if (changeInstructions) {
             profile.instructions = string(instructions, 'Instructions', 16000, { empty: true });
@@ -344,7 +371,11 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
     async chat({ id }) {
       const conv = await conversationFor(id);
       // Read the transcript, queued inputs and live response at one commit boundary.
-      const result = await conv.commit((tx) => chatSnapshot(tx, conv.id), context);
+      const result = await conv.commit(async tx => {
+        const snapshot = await chatSnapshot(tx, conv.id);
+        if (await activeNativeTurn(tx, conv.id, now())) snapshot.busy = true;
+        return snapshot;
+      }, context);
       if (result.error) result.error = redactError(result.error);
       return result;
     },
@@ -397,6 +428,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
       const evaluated = await evaluateForChat(harness, conv.id, input);
       await conv.commit(async (tx) => {
         const profile = findProfile(await tx.doc(rosterDoc, root.id), id);
+        if (profile.model === 'pi') throw invalid('Open this agent in its native Pi Chat tab to send a message.', 422);
         const existing = await tx.submissionByRequest(conv.id, requestId);
         await prepareNativeInput(tx, conv.id, grant, requestId, existing);
         if (existing) {
@@ -420,6 +452,6 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
       return { accepted: true };
     },
 
-    async close() { await evolution.close(); await harness.close(context); },
+    async close() { await recruitment.close(); await evolution.close(); await harness.close(context); },
   };
 }

@@ -78,6 +78,7 @@
     .empty { margin: 16px 0 4px; color: var(--subtle); }
     .back { margin-bottom: 8px; }
     #profile-form { display: grid; gap: 13px; margin-top: 16px; }
+    #pi-draft { display: grid; gap: 7px; margin: 12px 0 16px; }
     #profile-form small { margin-top: 3px; }
     #evolution-form, #candidate { display: grid; gap: 10px; margin-top: 16px; }
     #evolution details { margin-top: 10px; }
@@ -119,6 +120,11 @@
     <input id="filter" type="search" placeholder="Search by name or ID" autocomplete="off">
     <div class="row tools"><small id="count" role="status">Loading agents…</small><button class="link" id="refresh" type="button">Refresh</button></div>
     <p class="notice" id="list-warning" role="status" hidden></p>
+    <div id="local-setup" hidden>
+      <button class="button" id="setup-button" type="button">Set up local Pi</button>
+      <small id="setup-help">Installs Pi if missing, connects the extension and starts the local service for your account.</small>
+      <p class="notice" id="setup-message" role="status" hidden></p>
+    </div>
     <p id="launch-status" role="status" hidden></p>
     <button class="link" id="new-native" type="button" hidden>Start a new Orca chat</button>
     <ul id="agents" aria-label="Available agents"></ul>
@@ -136,12 +142,18 @@
       <p class="notice">The service has not confirmed this agent yet. Retry with the same details or start a new agent.</p>
       <button class="link" id="discard-create" type="button">Start a new agent</button>
     </div>
+    <form id="pi-draft" hidden>
+      <div><label for="draft-description">Describe your agent</label>
+        <textarea id="draft-description" rows="2" maxlength="4000" required placeholder="e.g. Review release notes for missing migration steps."></textarea></div>
+      <div><button class="button" id="draft-generate" type="submit">Draft with Pi</button></div>
+      <small id="draft-status" role="status">Use your configured Pi model to draft the profile below.</small>
+    </form>
     <form id="profile-form">
       <div><label for="agent-name">Name</label><input id="agent-name" required maxlength="96" autocomplete="off"></div>
       <div><label for="agent-id">ID</label><input class="mono" id="agent-id" maxlength="64" pattern="[a-z0-9][a-z0-9\-]{0,63}" autocomplete="off" spellcheck="false" aria-describedby="id-hint">
         <small id="id-hint">Optional. Use lowercase letters, numbers, or hyphens. Leave blank to generate an ID when you save.</small></div>
       <div><label for="agent-model">Model</label><select class="mono" id="agent-model" required aria-describedby="model-hint"></select>
-        <small id="model-hint"><code>demo</code> echoes your message locally.</small></div>
+        <small id="model-hint"></small></div>
       <div><label for="agent-instructions">Instructions</label><textarea id="agent-instructions" rows="5" maxlength="16000" placeholder="Describe the task and how the agent should respond."></textarea></div>
       <div class="row"><button class="button primary" id="save" type="submit">Recruit agent</button>
         <button class="link danger" id="delete" type="button" hidden>Delete agent…</button></div>
@@ -199,6 +211,7 @@
       <small id="chat-id" class="mono"></small>
     </header>
     <p class="notice" id="launch-error" role="status" hidden></p>
+    <button class="button" id="detail-native" type="button" hidden>Open Pi Chat</button>
     <div id="timeline" tabindex="0" aria-label="Conversation history">
       <p class="notice" id="history-limit" hidden>Showing recent messages. The service keeps the full conversation.</p>
       <ol id="messages" aria-label="Messages"></ol>
@@ -225,10 +238,14 @@
   let models = ['demo'];
   let managedOnline = false;
   let canManage = false;
+  let canDraft = false;
+  let draftRequest = null;
   let active = null;
   let view = 'roster';
   let listVersion = 0;
   let hasList = false;
+  let setupPoll;
+  let setupVersion = 0;
   let profileSaving = false;
   let profileVersion = 0;
   let createAttempt = null;
@@ -340,13 +357,17 @@
       if (version !== listVersion) return;
       agents = collected;
       managedOnline = result.managedOnline !== false;
+      $('local-setup').hidden = !result.localSetup;
+      if (result.localSetup) void checkSetup(false);
       canManage = result.managementVersion === 1 && managedOnline;
-      models = [...new Set(['demo', ...(result.models || []).filter((model) => typeof model === 'string' && model)])];
+      canDraft = result.recruitmentVersion === 1 && managedOnline;
+      models = [...new Set([...(result.models || []).filter((model) => typeof model === 'string' && model), 'demo'])];
       $('new').disabled = !managedOnline;
       hasList = true;
       drawList();
       const notices = [...(result.warnings || [])];
-      if (!managedOnline) notices.unshift('To recruit agents, start the local service and select Refresh.');
+      if (!managedOnline) notices.unshift(result.localSetup ? 'Select Set up local Pi to connect this panel.' : 'To recruit agents, start the local service and select Refresh.');
+      else if (result.localSetup && !result.recruitmentVersion) notices.unshift('Update the local service with Set up local Pi to use your Pi model.');
       note('list-warning', notices.join('\n'));
     } catch (error) {
       if (version !== listVersion) return;
@@ -366,6 +387,25 @@
     loadList();
   }
 
+  async function checkSetup(start, poll = false) {
+    const version = ++setupVersion;
+    clearTimeout(setupPoll);
+    $('setup-button').disabled = true;
+    try {
+      const state = await request(start ? 'setup.start' : 'setup.status', {});
+      if (version !== setupVersion) return;
+      $('local-setup').hidden = !state.supported;
+      note('setup-message', state.status === 'idle' ? '' : state.message);
+      $('setup-button').disabled = state.status === 'running';
+      if (state.status === 'running') setupPoll = setTimeout(() => checkSetup(false, true), 1000);
+      if ((start || poll) && state.status === 'ready') await loadList();
+    } catch (error) {
+      if (version !== setupVersion) return;
+      $('setup-button').disabled = false;
+      note('setup-message', detail(error));
+    }
+  }
+
   async function openProfile(agent) {
     active = agent;
     show('profile');
@@ -376,6 +416,7 @@
     $('profile-title').focus();
     $('profile-back').textContent = agent ? '← Conversation' : '← Agents';
     $('profile-form').hidden = true;
+    $('pi-draft').hidden = true;
     $('pending-create').hidden = true;
     $('retry-profile').hidden = true;
     note('profile-error', '');
@@ -410,14 +451,16 @@
     $('agent-name').value = fields.name || '';
     $('agent-id').value = fields.id || '';
     $('agent-instructions').value = fields.instructions || '';
-    const selected = fields.model || (readOnly ? '' : 'demo');
+    const selected = fields.model || (readOnly ? '' : models.includes('pi') ? 'pi' : 'demo');
     const choices = readOnly ? [] : [...models];
     if (agent && !choices.includes(selected)) choices.push(selected);
     $('agent-model').replaceChildren(...choices.map(model => {
-      const label = !model ? 'Model unavailable' : !readOnly && !models.includes(model) ? model + ' (saved)' : model;
+      const label = model === 'pi' ? 'Pi (configured model)' :
+        !model ? 'Model unavailable' : !readOnly && !models.includes(model) ? model + ' (saved)' : model;
       return new Option(label, model);
     }));
     $('agent-model').value = selected;
+    updateModelHint();
     $('agent-model').disabled = readOnly;
     $('agent-id').readOnly = !!agent;
     $('id-hint').hidden = !!agent;
@@ -431,6 +474,66 @@
     note('profile-error', '');
     $('pending-create').hidden = !!agent || !createAttempt;
     $('profile-form').hidden = false;
+    $('pi-draft').hidden = !!agent || !!createAttempt || !canDraft;
+    for (const key of ['agent-name', 'agent-id', 'agent-instructions', 'save']) $(key).disabled = false;
+    if (!$('pi-draft').hidden) {
+      $('draft-description').value = draftRequest?.description ?? '';
+      if (draftRequest) void fetchDraft(false);
+      else {
+        setDraftBusy(false);
+        note('draft-status', 'Use your configured Pi model to draft the profile below.');
+      }
+    }
+  }
+
+  function setDraftBusy(busy) {
+    for (const key of ['draft-description', 'draft-generate', 'agent-name', 'agent-id', 'agent-instructions', 'agent-model', 'save']) {
+      $(key).disabled = busy;
+    }
+  }
+
+  function updateModelHint() {
+    const selected = $('agent-model').value;
+    $('model-hint').textContent = selected === 'pi' ? 'Use the model configured in Pi for this workspace.' :
+      selected === 'demo' ? 'Echo your message locally without a model account.' : 'Use the provider configured in the local service.';
+  }
+
+  async function fetchDraft(start) {
+    const version = profileVersion;
+    const { requestId, description } = draftRequest;
+    setDraftBusy(true);
+    note('draft-status', 'Pi is drafting the agent profile…');
+    try {
+      const result = start ? await request('agents.draft', { requestId, description }) :
+        await request('agents.draftStatus', { requestId });
+      if (version !== profileVersion) return;
+      if (result.status === 'running') {
+        pollTimer = setTimeout(() => fetchDraft(false), 800);
+        return;
+      }
+      draftRequest = null;
+      setDraftBusy(false);
+      if (result.status !== 'ready') throw new Error(result.error || 'Pi could not draft this agent.');
+      $('agent-name').value = result.profile.name;
+      $('agent-id').value = result.profile.id;
+      $('agent-instructions').value = result.profile.instructions;
+      note('draft-status', 'Review the name, ID and instructions, then select Recruit agent.');
+      $('agent-name').focus();
+    } catch (error) {
+      if (version !== profileVersion) return;
+      setDraftBusy(false);
+      note('draft-status', 'Draft unavailable. ' + detail(error));
+    }
+  }
+
+  function draftProfile(event) {
+    event.preventDefault();
+    if (active || !canDraft || profileSaving || $('draft-generate').disabled) return;
+    const description = $('draft-description').value.trim();
+    if (!description) { $('draft-description').focus(); return; }
+    if (!draftRequest || draftRequest.description !== description) draftRequest = { description, requestId: requestId() };
+    clearTimeout(pollTimer);
+    void fetchDraft(true);
   }
 
   async function prepareCreate(fields) {
@@ -468,7 +571,7 @@
 
   async function saveProfile(event) {
     event.preventDefault();
-    if (profileSaving || $('profile-form').hidden || active && !active.managed) return;
+    if (profileSaving || $('save').disabled || $('profile-form').hidden || active && !active.managed) return;
     const name = $('agent-name').value.trim();
     const model = $('agent-model').value.trim();
     if (!name || !model) {
@@ -492,6 +595,7 @@
         agent = await request('agents.create', { ...data, id: attempt.id, requestId: attempt.requestId });
         await window.orca.storage.delete(attempt.key);
         createAttempt = null;
+        draftRequest = null;
       }
       if (active) openChat(agent);
       else {
@@ -746,6 +850,9 @@
     $('chat-id').textContent = agent.id + ' · ' + (agent.managed ? 'Managed' : 'External');
     $('edit').textContent = agent.managed ? 'Edit' : 'View profile';
     $('evolve').hidden = !agent.managed || !canManage;
+    const nativeOnly = agent.managed && agent.model === 'pi';
+    $('compose').hidden = nativeOnly;
+    $('detail-native').hidden = !nativeOnly;
     $('prompt').value = pendingFor(agent.id)?.text || drafts.get(agent.id) || '';
     $('chat-title').focus();
     drawChat();
@@ -859,8 +966,16 @@
   $('new').addEventListener('click', () => openProfile(null));
   $('filter').addEventListener('input', drawList);
   $('refresh').addEventListener('click', loadList);
+  $('detail-native').addEventListener('click', () => {
+    const agent = active;
+    openList();
+    void selectAgent(agent);
+  });
+  $('setup-button').addEventListener('click', () => checkSetup(true));
   $('profile-back').addEventListener('click', () => active ? openChat(active) : openList());
   $('profile-form').addEventListener('submit', saveProfile);
+  $('pi-draft').addEventListener('submit', draftProfile);
+  $('agent-model').addEventListener('change', updateModelHint);
   $('discard-create').addEventListener('click', discardCreate);
   $('retry-profile').addEventListener('click', () => openProfile(active));
   $('chat-back').addEventListener('click', openList);

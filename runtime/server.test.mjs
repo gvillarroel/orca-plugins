@@ -6,6 +6,40 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { startService } from './server.mjs';
+import runtimePackage from './package.json' with { type: 'json' };
+
+test('an upgrade can stop only the authenticated, idle version and keeps its profiles', async t => {
+  const f = await fixture(t);
+  const connection = await f.start();
+  const upgrade = { expectedVersion: runtimePackage.version };
+  const close = () => post(connection, 'service.stopForUpgrade', upgrade);
+  assert.equal((await post({ ...connection, token: 'invalid' }, 'service.stopForUpgrade', upgrade)).status, 403);
+  assert.equal((await post(connection, 'service.stopForUpgrade', { expectedVersion: 'old' })).status, 409);
+  const id = 'travel-editor';
+  assert.equal((await post(connection, 'agents.create', { id, name: 'Travel editor', model: 'pi' })).status, 200);
+  const turn = { id, sessionId: 'qa', entryId: 'itinerary' };
+  assert.equal((await post(connection, 'chat.nativeBegin', { ...turn, text: 'Plan a trip.' })).status, 200);
+  assert.equal((await close()).status, 409);
+  assert.equal((await post(connection, 'chat.nativeFinish', { ...turn, text: 'Take the train.', provider: 'fixture', model: 'local' })).status, 200);
+
+  // An admitted request which is still receiving its body could create new work after the idle check.
+  const slow = request({ hostname: '127.0.0.1', port: connection.port, method: 'POST', path: '/agents.list',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + connection.token, Expect: '100-continue' } });
+  const admitted = new Promise((resolve, reject) => { slow.once('continue', resolve); slow.once('error', reject); });
+  const finished = new Promise((resolve, reject) => {
+    slow.once('response', response => { response.resume(); response.once('end', resolve); });
+    slow.once('error', reject);
+  });
+  slow.flushHeaders();
+  await admitted;
+  try { assert.equal((await close()).status, 409); }
+  finally { slow.end('{}'); await finished; }
+  assert.deepEqual(await close(), { status: 200, body: { stopping: true } });
+  await f.close();
+  const next = await f.start();
+  assert.equal((await post(next, 'agents.profile', { id })).body.name, 'Travel editor');
+  assert.equal((await post(next, 'chat.read', { id })).body.messages.at(-1).text, 'Take the train.');
+});
 
 async function fixture(t) {
   const dataDir = await mkdtemp(join(tmpdir(), 'orca-pi-http-'));

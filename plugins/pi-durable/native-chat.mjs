@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { resolvePiCommand } from './pi-command.mjs';
 
 const execute = promisify(execFile);
 const agentId = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -25,7 +25,7 @@ async function run(binary, args) {
   });
 }
 
-async function orcaCommand(args) {
+export async function orcaCommand(args) {
   // On Linux the bundled CLI is orca-ide; "orca" may be the GNOME screen reader.
   const cli = { win32: 'orca.exe', linux: 'orca-ide', darwin: 'orca' }[process.platform];
   if (!cli) throw new Error('Native chat requires Orca Desktop on Windows, macOS or Linux.');
@@ -53,26 +53,7 @@ async function orcaCommand(args) {
 }
 
 async function assertProvider(id) {
-  let command = 'pi';
-  let prefix = [];
-  if (process.platform === 'win32') {
-    // Node cannot execFile an npm .cmd shim. Resolve npm's actual Pi package entry without a shell.
-    let found = false;
-    for (const directory of (process.env.PATH || '').split(delimiter).filter(isAbsolute)) {
-      if (existsSync(join(directory, 'pi.exe'))) { command = join(directory, 'pi.exe'); found = true; break; }
-      if (!existsSync(join(directory, 'pi.cmd'))) continue;
-      const root = join(directory, 'node_modules', '@earendil-works', 'pi-coding-agent');
-      try {
-        const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-        if (pkg.name !== '@earendil-works/pi-coding-agent' || typeof pkg.bin?.pi !== 'string') continue;
-        prefix = [resolve(root, pkg.bin.pi)];
-        command = process.execPath;
-        found = true;
-        break;
-      } catch { /* Skip non-npm shims. */ }
-    }
-    if (!found) throw new Error('Install the Pi Coding Agent CLI and enable Pi in Orca Settings → Agents.');
-  }
+  const { command, prefix } = await resolvePiCommand();
   let stdout;
   try { ({ stdout } = await run(command, [...prefix, '--list-models', 'pi-durable/' + id])); }
   catch { throw new Error('Unable to read the Pi model list. ' + installProvider); }

@@ -2,6 +2,7 @@ import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTo
 import { callLocal } from '../../plugins/pi-durable/local-client.mjs';
 import { durableInput, observeStop, replyToTurn, turnSignature } from './turn.mjs';
 import { allowedCalls, claimHandoff, nativeCatalog } from './tools.mjs';
+import { registerNative } from './native.mjs';
 
 const provider = 'pi-durable';
 
@@ -11,13 +12,15 @@ async function profiles(signal) {
 }
 
 export default async function activate(pi) {
+  if (process.env.ORCA_PI_DURABLE_AUTHOR === '1') return;
   let agents;
   try {
     agents = await profiles(AbortSignal.timeout(2000));
   } catch {
     // The optional companion must allow regular Pi sessions to start while the local service is offline.
-    return;
+    agents = [];
   }
+  const native = registerNative(pi, agents, callLocal);
   if (!agents.length) return;
   const { getBuiltinModel } = await import('@earendil-works/pi-ai/providers/all');
   function descriptor({ id, name, model }) {
@@ -48,6 +51,7 @@ export default async function activate(pi) {
   });
 
   function streamSimple(model, context, options = {}) {
+    if (native.isSaved(model)) return native.savedStream(model, options);
     const stream = createAssistantMessageEventStream();
     const output = {
       role: 'assistant', api: model.api, model: model.id, provider, content: [], timestamp: Date.now(),
@@ -126,6 +130,7 @@ export default async function activate(pi) {
 
   pi.registerProvider(provider, {
     api: 'pi-durable-local', baseUrl: 'http://127.0.0.1', apiKey: 'local', streamSimple,
-    models: agents.map(descriptor).filter(Boolean),
+    models: [...agents.filter(agent => agent.model !== 'pi').map(descriptor).filter(Boolean),
+      ...(agents.some(agent => agent.model === 'pi') ? [native.descriptor] : [])],
   });
 }

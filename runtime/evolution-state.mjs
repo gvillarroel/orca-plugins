@@ -3,6 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { AssistantEntry, configure, defineDoc, defineDocFamily, InboxDoc, LiveDoc, UserEntry } from '@earendil-works/pi-durable';
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from '@earendil-works/chord/context';
 import { initialScript, developScript, runAgentScript } from './evolution.mjs';
+import { activeNativeTurn } from './native-pi.mjs';
+import { runPiAuthor } from './pi-author.mjs';
 
 const buildTimeout = 5 * 60 * 1000;
 const freshScript = () => ({ source: initialScript, checks: [] });
@@ -18,7 +20,7 @@ function checkedText(value, label, max) {
   return value.trim();
 }
 function snapshot(state, model) {
-  const { writerId, deadline, ...job } = state.job || {};
+  const { writerId, deadline, piAttempt, piAnswer, ...job } = state.job || {};
   return plain({ model, revision: state.revision, source: state.active.source, proposal: state.proposal,
     canRollback: !!state.previous, job: state.job ? job : null });
 }
@@ -38,10 +40,12 @@ export async function evolutionIsRunning(tx, conversationId) {
   return (await tx.doc(scriptDoc, conversationId)).job?.status === 'running';
 }
 
-async function requireIdle(tx, conversationId) {
+async function requireIdle(tx, conversationId, now) {
   const live = await tx.doc(LiveDoc, conversationId);
   const inbox = await tx.doc(InboxDoc, conversationId);
-  if (live.run || inbox.items.length) throw bad('Wait for the current conversation turn to finish.', 409);
+  if (live.run || inbox.items.length || await activeNativeTurn(tx, conversationId, now())) {
+    throw bad('Wait for the current conversation turn to finish.', 409);
+  }
 }
 
 export async function evaluateForChat(harness, conversationId, input) {
@@ -60,7 +64,7 @@ export async function commitScriptReply(tx, conversationId, input, requestId, ev
   if (state.revision !== evaluated.revision) throw bad('The active script changed. Retry this message.', 409);
   if (evaluated.error) throw bad('The agent script failed: ' + evaluated.error.message, 422);
   if (typeof evaluated.answer !== 'string') return false;
-  await requireIdle(tx, conversationId);
+  await requireIdle(tx, conversationId, now);
   const timestamp = now();
   const content = [{ type: 'text', text: evaluated.answer }];
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -91,6 +95,26 @@ export function createEvolutionManager({ harness, root, find, list, modelRef, av
   }
   async function authorReply(id, job, { system, prompt }) {
     checkDeadline(job);
+    if (job.builder === 'pi') {
+      // A print-mode Pi process cannot resume an unacknowledged remote request.
+      // Recover its saved answer, or ask for a fresh request before charging another turn.
+      const saved = await withAgent(id, (_tx, state) => {
+        if (state.job?.requestId !== job.requestId) throw bad('Evolution request changed.', 409);
+        if (typeof state.job.piAnswer === 'string') return state.job.piAnswer;
+        if (state.job.piAttempt) throw bad('The Pi author was interrupted before its answer was saved. Generate the proposal again.', 409);
+        state.job.piAttempt = true;
+        return null;
+      });
+      if (saved !== null) return saved;
+      const timeout = AbortSignal.timeout(Math.max(1, job.deadline - now()));
+      const answer = await runPiAuthor({ system, prompt, signal: AbortSignal.any([signal, timeout]) });
+      if (typeof answer !== 'string' || Buffer.byteLength(answer) > 64 * 1024) throw bad('Pi returned an oversized or invalid proposal.', 422);
+      await withAgent(id, (_tx, state) => {
+        if (state.job?.requestId !== job.requestId) throw bad('Evolution request changed.', 409);
+        state.job.piAnswer = answer;
+      });
+      return answer;
+    }
     const writerId = await withAgent(id, async (tx, state) => {
       if (state.job?.requestId !== job.requestId || state.job.status !== 'running') throw bad('Evolution request changed.', 409);
       if (state.job.writerId) return state.job.writerId;
@@ -211,7 +235,7 @@ export function createEvolutionManager({ harness, root, find, list, modelRef, av
       if (!proposal || proposal.requestId !== requestId || baseRevision !== state.revision || baseRevision !== proposal.baseRevision) {
         throw bad('This proposal is no longer current. Reload the agent before applying changes.', 409);
       }
-      await requireIdle(tx, profile.conversationId);
+      await requireIdle(tx, profile.conversationId, now);
       state.previous = plain(state.active);
       state.active = { source: proposal.source, checks: plain(proposal.checks) };
       state.revision++;
@@ -226,7 +250,7 @@ export function createEvolutionManager({ harness, root, find, list, modelRef, av
       if (!state.previous || revision !== state.revision || state.job?.status === 'running') {
         throw bad('Reload the current revision before restoring its previous script.', 409);
       }
-      await requireIdle(tx, profile.conversationId);
+      await requireIdle(tx, profile.conversationId, now);
       state.active = plain(state.previous);
       state.previous = null;
       state.proposal = null;

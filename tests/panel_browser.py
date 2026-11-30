@@ -23,6 +23,8 @@ class PanelTest(unittest.TestCase):
         self.page = context.new_page()
         self.el = self.page.locator
         self.online = True
+        self.local_setup = False
+        self.setup_started = False
         self.models = ["demo"]
         self.lose_ack = False
         self.native_available = False
@@ -30,6 +32,8 @@ class PanelTest(unittest.TestCase):
         self.calls = []
         self.storage = {}
         self.management_version = 1
+        self.recruitment_version = 1
+        self.draft_reads = 0
         self.evolution = dict(revision=1, source="return original()", proposal=None, job=None,
                               model="demo", canRollback=False)
         self.evolution_reads = 0
@@ -65,11 +69,26 @@ class PanelTest(unittest.TestCase):
             ]
             if args.get("cursor") == "2":
                 return {"agents": summaries[1:]}
-            result = {"agents": summaries[:1], "models": self.models, "managedOnline": self.online,
-                      "managementVersion": self.management_version}
+            result = {"agents": summaries[:1], "models": self.models, "managedOnline": self.online, "localSetup": self.local_setup,
+                      "managementVersion": self.management_version, "recruitmentVersion": self.recruitment_version}
             if len(summaries) > 1:
                 result["nextCursor"] = "2"
             return result
+        if method == "setup.start":
+            self.setup_started = True
+            return {"supported": True, "status": "running", "message": "Preparing the local service"}
+        if method == "setup.status":
+            if self.setup_started:
+                self.online = True
+                return {"supported": True, "status": "ready", "message": "Pi is connected"}
+            return {"supported": True, "status": "idle", "message": ""}
+        if method == "agents.draft":
+            self.draft_reads = 0
+            return {"status": "running"}
+        if method == "agents.draftStatus":
+            self.draft_reads += 1
+            return {"status": "ready", "profile": {
+                "name": "Migration reviewer", "id": "migration-review", "instructions": "Check release notes."}}
         if method == "agents.create":
             profile = dict(id=args["id"], name=args["name"], model=args["model"],
                            instructions=args["instructions"], managed=True)
@@ -123,6 +142,23 @@ class PanelTest(unittest.TestCase):
             return {"messages": [], "busy": False}
         raise AssertionError(method)
 
+    def test_pi_drafts_a_profile_before_review_and_recruitment(self):
+        self.models = ["pi", "demo"]
+        self.open_panel()
+        self.el("#new").click()
+        expect(self.el("#agent-model")).to_have_value("pi")
+        self.el("#draft-description").fill("Review release notes for migrations.")
+        self.el("#draft-generate").click()
+        expect(self.el("#agent-id")).to_have_value("migration-review")
+        expect(self.el("#agent-name")).to_have_value("Migration reviewer")
+        expect(self.el("#agent-instructions")).to_have_value("Check release notes.")
+        self.assertFalse(any(method == "agents.create" for method, _ in self.calls))
+        self.el("#agent-instructions").fill("Return one migration step per release.")
+        self.el("#save").click()
+        expect(self.el("#chat-title")).to_have_text("Migration reviewer")
+        self.assertEqual(self.profiles["migration-review"]["instructions"], "Return one migration step per release.")
+        self.assertEqual(self.profiles["migration-review"]["model"], "pi")
+
     def test_lost_create_reply_survives_reopening_the_panel(self):
         for explicit_id in ["", "elegido"]:
             with self.subTest(explicit_id=explicit_id):
@@ -161,6 +197,21 @@ class PanelTest(unittest.TestCase):
         self.assertNotEqual(first["id"], second["id"])
         self.assertNotEqual(first["requestId"], second["requestId"])
         self.assertFalse(self.storage)
+
+    def test_setup_refreshes_the_roster_and_opens_the_native_composer(self):
+        self.local_setup = True
+        self.online = False
+        self.native_available = True
+        self.profiles["legacy"]["model"] = "pi"
+        self.open_panel()
+        expect(self.el("#new")).to_be_disabled()
+        self.el("#setup-button").click()
+        expect(self.el("#new")).to_be_enabled()
+        expect(self.el("#setup-message")).to_contain_text("Pi is connected")
+        self.page.get_by_role("button", name="Details for Anterior").click()
+        expect(self.el("#compose")).to_be_hidden()
+        self.el("#detail-native").click()
+        expect(self.el("#launch-status")).to_contain_text("Orca Chat")
 
     def test_pagination_old_profiles_and_offline_service(self):
         self.open_panel()
