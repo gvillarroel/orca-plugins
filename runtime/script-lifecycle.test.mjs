@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -40,6 +40,9 @@ const request = { id: 'writer', requestId: 'add-words', requirement: 'Add a /wor
 test('an independent author develops, tests and promotes a per-agent script and rolls it back durably', async t => {
   const db = await fixture(t);
   let m = db.manager;
+  const { agentFile } = await m.profile({ id: 'writer' });
+  const readDefinition = async () => JSON.parse(await readFile(agentFile, 'utf8'));
+  const originalFile = await readDefinition();
   assert.equal(await answer(m, 'writer', '/words one two three', 'before'), 'Demo echo: /words one two three');
   const admitted = await m.evolution.propose(request);
   assert.equal(admitted.job.status, 'running');
@@ -55,6 +58,8 @@ test('an independent author develops, tests and promotes a per-agent script and 
   const apply = { id: 'writer', requestId: request.requestId, baseRevision: 1 };
   const [applied, retried] = await Promise.all([m.evolution.apply(apply), m.evolution.apply(apply)]);
   assert.equal(applied.revision, 2);
+  assert.equal((await readDefinition()).script, applied.source);
+  assert.equal((await readDefinition()).revision, 2);
   assert.deepEqual(applied, retried);
   assert.equal(await answer(m, 'writer', '/words check these four words', 'after'), '4');
   assert.equal(await answer(m, 'other', '/words check these four words', 'after'), 'Demo echo: /words check these four words');
@@ -66,6 +71,7 @@ test('an independent author develops, tests and promotes a per-agent script and 
   const undo = { id: 'writer', revision: 2 };
   const restored = await m.evolution.rollback(undo);
   assert.equal(restored.source, checked.source);
+  assert.deepEqual(await readDefinition(), { ...originalFile, revision: 3 });
   assert.equal(restored.revision, 3);
   assert.deepEqual(await m.evolution.rollback(undo), restored);
   await assert.rejects(m.evolution.apply(apply), { statusCode: 409 });

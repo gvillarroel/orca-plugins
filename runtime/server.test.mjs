@@ -104,13 +104,14 @@ test('serves authenticated profiles and chats, unlinks its descriptor and rotate
   const connection = await f.start();
   const profile = { id: 'local-agent', name: 'Local agent', instructions: 'Keep answers short.', model: 'demo' };
   const created = await post(connection, 'agents.create', profile);
-  assert.deepEqual(created, { status: 200, body: { ...profile, managed: true } });
+  assert.deepEqual(created, { status: 200, body: { ...profile, managed: true, agentFile: join(f.dataDir, 'agents', profile.id, 'agent.json') } });
   assert.deepEqual((await post(connection, 'agents.list', {})).body.agents, [created.body]);
   const list = await post(connection, 'agents.list', { summary: true });
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.agents, [{ id: profile.id, name: profile.name, model: 'demo', managed: true }]);
   assert.ok(list.body.models.includes('demo'));
   assert.equal(list.body.nativeChatVersion, 1);
+  assert.equal(list.body.agentFileVersion, 1);
   assert.deepEqual(await post(connection, 'agents.profile', { id: profile.id }), created);
   assert.deepEqual(await post(connection, 'unknown.method', {}), {
     status: 404, body: { code: 'unknown_operation', error: 'Unknown operation.' },

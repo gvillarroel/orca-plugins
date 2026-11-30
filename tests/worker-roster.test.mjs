@@ -25,23 +25,29 @@ test('management capability stays JSON-safe for older and offline local services
   const handlers = new Map();
   activate({ panels: { handle: (name, handler) => handlers.set(name, handler) },
     host: { call: async () => ({ settings: { connectionsFile } }) } });
+  for (const name of ['agents.create', 'agents.draft', 'agents.draftStatus']) assert.equal(handlers.has(name), false);
   let response = { agents: [], models: ['demo'] };
   t.mock.method(globalThis, 'fetch', async () => {
     if (!response) throw new Error('offline');
     return Response.json(response);
   });
   const list = () => handlers.get('agents.list')({}, context('worker-test'));
-  const check = async (online, version) => {
+  const check = async (online, version, needsServiceUpdate) => {
     const page = await list();
     assert.equal(page.managementVersion, version);
     assert.equal(page.managedOnline, online);
+    assert.equal(page.needsServiceUpdate, needsServiceUpdate);
     assert.deepEqual(page, JSON.parse(JSON.stringify(page)));
   };
-  await check(true, 0);
+  await check(true, 0, process.platform === 'win32');
   response.managementVersion = 1;
-  await check(true, 1);
+  // 0.4 can chat with Pi but cannot publish a recruited agent file.
+  response.models = ['demo', 'pi'];
+  await check(true, 1, process.platform === 'win32');
+  response.agentFileVersion = 1;
+  await check(true, 1, false);
   response = null;
-  await check(false, 0);
+  await check(false, 0, false);
   for (const name of ['agents.delete', 'evolution.get', 'evolution.propose', 'evolution.apply', 'evolution.rollback']) {
     await assert.rejects(handlers.get(name)({ id: 'external:some/agent' }, context('worker-test')), /service that manages/);
   }

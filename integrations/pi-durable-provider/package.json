@@ -2,5 +2,8 @@
   "name": "orca-pi-durable-provider",
   "private": true,
   "type": "module",
-  "pi": { "extensions": ["./index.js", "./roster.js"] }
+  "pi": {
+    "extensions": ["./index.js", "./roster.js"],
+    "skills": ["./skills"]
+  }
 }

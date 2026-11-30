@@ -2,7 +2,7 @@
 
 **Pi Durable** adds an English agent roster to Orca. Select a locally managed agent to open its native **Pi Chat** tab in the current workspace. Its stable ID, instructions, model and conversation live in the local Pi Durable service. **Details** opens the saved history and profile in the sidebar.
 
-![A restored native Orca chat showing the agent’s replies before and after a restart, with its English roster on the right](../../docs/pi-durable/native-chat.png)
+![The recruited Harbor Watch agent answers two messages in its native Orca chat while the roster lists its name and ID](../../docs/pi-durable/recruit-chat.png)
 
 ## Install Pi Durable
 
@@ -14,11 +14,17 @@ On Windows, use Orca Desktop 1.4.278 or later with Git and Node.js 24 with npm. 
 
 ### Recruit with Pi
 
-- **From Orca:** Open **+ Recruit**, describe the agent and click **Draft with Pi**. For example, “Create a museum inventory agent that consults the exhibit record before reporting a room.” Review the proposed name, stable ID and instructions, then click **Recruit agent**. Keep the selected `pi` model to use your normal Pi environment. You can also fill the form manually.
-- **From a normal Pi session:** After installing the extension, open a new session or reload Pi's extensions. Ask “Create a durable inventory agent named Aurora Curator with ID aurora-curator.” Pi can call `create_durable_agent` to register the profile. Click **Refresh** in Orca and select the new agent.
-- **To change its behavior:** Use **Details → Edit** for standing instructions. Use **Details → Evolve** with builder `pi` for an executable text transformation. A separate Pi invocation writes and tests a candidate script, which you can inspect before applying.
+Open a fresh, ordinary Pi chat in Orca or in the Pi CLI. Type the whole skill command followed by a description.
 
-The recruiter and script author use the Pi configuration of the user running the local service. Model-backed actions may use that account's quota. The author is asked to produce a draft with tools disabled. The agent's native chat loads the workspace instructions, skills, extensions and tools available in that Pi session.
+```text
+/skill:recruit Create a museum guide named Aurora Curator with ID aurora-curator. Check the inventory before giving an exhibit location.
+```
+
+Pi writes reusable instructions, registers the agent and reports its ID and the absolute path of its definition. With the default service directory the example creates `~/.pi-durable-orca/agents/aurora-curator/agent.json`. The file contains the name, model, instructions, active script and revision. Use **Details → Edit** or **Details → Evolve** for managed changes. [Recruit skill](../../integrations/pi-durable-provider/skills/recruit/SKILL.md)
+
+Open **Pi Durable → Agents**. The roster updates automatically while it is visible. Select **Aurora Curator** to open its own native chat. To see a follow-up work, give the agent a fact, then ask it to recall that fact in a second message. The first chat is where you recruited it. The named tab is where you talk to it.
+
+Recruitment uses the model in the Pi chat where you enter the command. The agent's native chat loads that workspace's Pi instructions, skills, extensions and tools. Script evolution runs a separate author with the service user's Pi configuration. These actions can consume model quota.
 
 ### Return to an agent
 
@@ -54,7 +60,7 @@ Open **Details → Edit → Delete agent…**, verify the name and stable ID, th
 
 | Model in the agent profile | Setup on the machine running the service |
 | --- | --- |
-| `pi` | New profiles in the panel default to the configured physical Pi model. Pi handles authentication, tools, images and streaming in the workspace. |
+| `pi` | Agents recruited with the skill use your configured Pi model. Pi handles authentication, tools, images and streaming in the workspace. |
 | `demo` | Local text echo. Works offline. |
 | `openai/gpt-4.1-mini` | Set `OPENAI_API_KEY` before starting the service. |
 | `anthropic/claude-sonnet-4-6` | Set `ANTHROPIC_API_KEY` before starting the service. |

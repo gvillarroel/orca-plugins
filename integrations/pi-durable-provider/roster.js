@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
-import { callLocal } from '../../plugins/pi-durable/local-client.mjs';
+import { recruitAgent } from './recruit.mjs';
 
 export default function registerRoster(pi) {
   if (process.env.ORCA_PI_DURABLE_AUTHOR === '1') return;
@@ -14,11 +13,9 @@ export default function registerRoster(pi) {
       instructions: Type.String({ minLength: 1, maxLength: 16000, description: 'Instructions for future conversations with the new agent.' }),
     }),
     async execute(toolCallId, { name, id, instructions }, signal, _onUpdate, ctx) {
-      const key = JSON.stringify([ctx.sessionManager.getSessionId(), toolCallId]);
-      const requestId = 'pi-recruit-' + createHash('sha256').update(key).digest('hex');
-      const profile = await callLocal('agents.create', { id, name, instructions, model: 'pi', requestId }, { signal });
-      return { content: [{ type: 'text', text: 'Created ' + profile.name + ' (' + profile.id + '). Select Refresh in the Orca Pi Durable panel to open it.' }],
-        details: { id: profile.id, name: profile.name, model: profile.model } };
+      const profile = await recruitAgent({ id, name, instructions }, ctx.sessionManager.getSessionId(), toolCallId, signal);
+      return { content: [{ type: 'text', text: 'Registered ' + profile.name + ' (' + profile.id + ').\nAgent file: ' + profile.agentFile }],
+        details: { id: profile.id, name: profile.name, model: profile.model, agentFile: profile.agentFile } };
     },
   });
 }

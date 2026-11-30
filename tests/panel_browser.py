@@ -26,14 +26,11 @@ class PanelTest(unittest.TestCase):
         self.local_setup = False
         self.setup_started = False
         self.models = ["demo"]
-        self.lose_ack = False
         self.native_available = False
         self.native_review = None
         self.calls = []
         self.storage = {}
         self.management_version = 1
-        self.recruitment_version = 1
-        self.draft_reads = 0
         self.evolution = dict(revision=1, source="return original()", proposal=None, job=None,
                               model="demo", canRollback=False)
         self.evolution_reads = 0
@@ -70,7 +67,7 @@ class PanelTest(unittest.TestCase):
             if args.get("cursor") == "2":
                 return {"agents": summaries[1:]}
             result = {"agents": summaries[:1], "models": self.models, "managedOnline": self.online, "localSetup": self.local_setup,
-                      "managementVersion": self.management_version, "recruitmentVersion": self.recruitment_version}
+                      "managementVersion": self.management_version}
             if len(summaries) > 1:
                 result["nextCursor"] = "2"
             return result
@@ -82,21 +79,9 @@ class PanelTest(unittest.TestCase):
                 self.online = True
                 return {"supported": True, "status": "ready", "message": "Pi is connected"}
             return {"supported": True, "status": "idle", "message": ""}
-        if method == "agents.draft":
-            self.draft_reads = 0
-            return {"status": "running"}
-        if method == "agents.draftStatus":
-            self.draft_reads += 1
-            return {"status": "ready", "profile": {
-                "name": "Migration reviewer", "id": "migration-review", "instructions": "Check release notes."}}
-        if method == "agents.create":
-            profile = dict(id=args["id"], name=args["name"], model=args["model"],
-                           instructions=args["instructions"], managed=True)
-            self.profiles[profile["id"]] = profile
-            if self.lose_ack:
-                self.lose_ack = False
-                raise RuntimeError("Confirmación interrumpida")
-            return profile
+        if method == "agents.update":
+            self.profiles[args["id"]].update(args)
+            return self.profiles[args["id"]]
         if method == "agents.profile":
             return self.profiles[args["id"]]
         if method == "agents.delete":
@@ -142,61 +127,48 @@ class PanelTest(unittest.TestCase):
             return {"messages": [], "busy": False}
         raise AssertionError(method)
 
-    def test_pi_drafts_a_profile_before_review_and_recruitment(self):
-        self.models = ["pi", "demo"]
+    def test_roster_discovers_new_recruits_without_refresh_and_opens_their_chat(self):
+        self.native_available = True
+        self.profiles.clear()
         self.open_panel()
-        self.el("#new").click()
-        expect(self.el("#agent-model")).to_have_value("pi")
-        self.el("#draft-description").fill("Review release notes for migrations.")
-        self.el("#draft-generate").click()
-        expect(self.el("#agent-id")).to_have_value("migration-review")
-        expect(self.el("#agent-name")).to_have_value("Migration reviewer")
-        expect(self.el("#agent-instructions")).to_have_value("Check release notes.")
-        self.assertFalse(any(method == "agents.create" for method, _ in self.calls))
-        self.el("#agent-instructions").fill("Return one migration step per release.")
-        self.el("#save").click()
-        expect(self.el("#chat-title")).to_have_text("Migration reviewer")
-        self.assertEqual(self.profiles["migration-review"]["instructions"], "Return one migration step per release.")
-        self.assertEqual(self.profiles["migration-review"]["model"], "pi")
+        expect(self.el("#list-empty")).to_have_text("No agents available.")
+        expect(self.el("#roster")).to_contain_text("/skill:recruit")
+        expect(self.page.get_by_role("button", name="Recruit")).to_have_count(0)
+        self.profiles["harbor-guide"] = dict(id="harbor-guide", name="Harbor Guide", model="pi", managed=True)
+        row = self.el("#agents .agent").filter(has_text="Harbor Guide")
+        expect(row).to_be_visible()
+        row.click()
+        expect(self.el("#launch-status")).to_have_text("Opened in Orca Chat.")
+        self.assertIn(("chat.openNative", {"id": "harbor-guide"}), self.calls)
+        self.assertFalse(any(method in ("agents.create", "agents.draft") for method, _ in self.calls))
 
-    def test_lost_create_reply_survives_reopening_the_panel(self):
-        for explicit_id in ["", "elegido"]:
-            with self.subTest(explicit_id=explicit_id):
-                self.open_panel()
-                self.el("#new").click()
-                self.el("#agent-name").fill("Revisor")
-                self.el("#agent-id").fill(explicit_id)
-                self.assertEqual(self.el("#agent-model option").all_text_contents(), ["demo"])
-                self.lose_ack = True
-                self.el("#save").click()
-                expect(self.el("#profile-error")).to_contain_text("Confirmación interrumpida")
-                self.open_panel()
-                self.el("#new").click()
-                expect(self.el("#agent-name")).to_have_value("Revisor")
-                self.el("#save").click()
-                expect(self.el("#chat-title")).to_have_text("Revisor")
-                attempts = [args for method, args in self.calls if method == "agents.create"]
-                self.assertEqual(attempts[-1], attempts[-2])
-                self.assertTrue(attempts[-1]["requestId"])
-                self.assertTrue(attempts[-1]["id"])
-                if explicit_id:
-                    self.assertEqual(attempts[-1]["id"], explicit_id)
-                self.assertFalse(self.storage)
-
-    def test_changed_intent_gets_a_new_request(self):
+    def test_background_refresh_preserves_focus_search_and_removes_retired_agents(self):
         self.open_panel()
-        self.el("#new").click()
-        self.el("#agent-name").fill("Primero")
-        self.lose_ack = True
+        self.el("#filter").fill("legacy")
+        row = self.el("#agents .agent").filter(has_text="legacy")
+        row.focus()
+        row.evaluate("el => { window.focusedRow = el }")
+        self.page.wait_for_function("document.activeElement === window.focusedRow")
+        self.page.wait_for_timeout(2800)
+        self.assertGreaterEqual(len([a for m, a in self.calls if m == "agents.list" and not a]), 2)
+        self.assertTrue(row.evaluate("el => el === window.focusedRow"))
+        self.profiles["legacy"]["name"] = "Legacy revised"
+        expect(row).to_contain_text("Legacy revised")
+        expect(row).to_be_focused()
+        del self.profiles["legacy"]
+        expect(self.el("#list-empty")).to_have_text("No agents match your search.")
+        expect(self.el("#filter")).to_have_value("legacy")
+        expect(self.el("#filter")).to_be_focused()
+
+    def test_editing_a_recruited_agent_keeps_its_id(self):
+        self.open_panel()
+        self.page.get_by_role("button", name="Details for Anterior").click()
+        self.el("#edit").click()
+        expect(self.el("#agent-id")).not_to_be_editable()
+        self.el("#agent-name").fill("Updated name")
         self.el("#save").click()
-        expect(self.el("#pending-create")).to_be_visible()
-        self.el("#agent-name").fill("Segundo")
-        self.el("#save").click()
-        expect(self.el("#chat-title")).to_have_text("Segundo")
-        first, second = [args for method, args in self.calls if method == "agents.create"]
-        self.assertNotEqual(first["id"], second["id"])
-        self.assertNotEqual(first["requestId"], second["requestId"])
-        self.assertFalse(self.storage)
+        expect(self.el("#chat-title")).to_have_text("Updated name")
+        self.assertEqual(self.profiles["legacy"]["name"], "Updated name")
 
     def test_setup_refreshes_the_roster_and_opens_the_native_composer(self):
         self.local_setup = True
@@ -204,9 +176,7 @@ class PanelTest(unittest.TestCase):
         self.native_available = True
         self.profiles["legacy"]["model"] = "pi"
         self.open_panel()
-        expect(self.el("#new")).to_be_disabled()
         self.el("#setup-button").click()
-        expect(self.el("#new")).to_be_enabled()
         expect(self.el("#setup-message")).to_contain_text("Pi is connected")
         self.page.get_by_role("button", name="Details for Anterior").click()
         expect(self.el("#compose")).to_be_hidden()
@@ -224,7 +194,6 @@ class PanelTest(unittest.TestCase):
         self.online = False
         self.el("#profile-back").click()
         self.el("#chat-back").click()
-        expect(self.el("#new")).to_be_disabled()
         expect(self.el("#list-warning")).to_contain_text("start the local service")
         self.el("#agents button").filter(has_text="Externo").click()
         self.el("#edit").click()

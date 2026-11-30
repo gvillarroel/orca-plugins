@@ -9,7 +9,7 @@ import { runPiAuthor } from './pi-author.mjs';
 const buildTimeout = 5 * 60 * 1000;
 const freshScript = () => ({ source: initialScript, checks: [] });
 const docOptions = { version: 1, scope: 'conversation', history: 'latest', fork: 'initial', checkpointWhen: () => false };
-const scriptDoc = defineDoc({ ...docOptions, kind: 'orca.agent-script',
+export const scriptDoc = defineDoc({ ...docOptions, kind: 'orca.agent-script',
   initial: () => ({ revision: 1, active: freshScript(), previous: null, job: null, proposal: null }) });
 const requests = defineDocFamily({ ...docOptions, family: true, kind: 'orca.evolution-request', initial: () => ({ fingerprint: null }) });
 const bad = (message, code = 400) => Object.assign(new Error(message), { statusCode: code });
@@ -48,13 +48,12 @@ async function requireIdle(tx, conversationId, now) {
   }
 }
 
-export async function evaluateForChat(harness, conversationId, input) {
+export async function evaluateForChat(definition, input) {
   if (typeof input !== 'string') return null;
-  const state = await harness.snapshot(scriptDoc, conversationId, context);
-  const revision = state?.revision ?? 1;
-  if (!state || state.active.source === initialScript) return { revision };
+  const { revision, script } = definition;
+  if (script === initialScript) return { revision };
   // Guest code runs outside the SQLite transaction. Commit only against the revision evaluated.
-  try { return { revision, answer: await runAgentScript(state.active.source, input) }; }
+  try { return { revision, answer: await runAgentScript(script, input) }; }
   catch (error) { return { revision, error }; }
 }
 
@@ -78,7 +77,7 @@ export async function commitScriptReply(tx, conversationId, input, requestId, ev
   return true;
 }
 
-export function createEvolutionManager({ harness, root, find, list, modelRef, availableModels, redact, now }) {
+export function createEvolutionManager({ harness, root, find, list, modelRef, availableModels, publish, redact, now }) {
   const active = new Map();
   const closing = new AbortController();
   const { signal } = closing;
@@ -242,6 +241,7 @@ export function createEvolutionManager({ harness, root, find, list, modelRef, av
       state.proposal = null;
       state.lastApplied = requestId;
       state.lastRollback = null;
+      await publish(profile, state);
       return snapshot(state, profile.model);
     }),
     rollback: ({ id, revision }) => withAgent(id, async (tx, state, profile) => {
@@ -258,6 +258,7 @@ export function createEvolutionManager({ harness, root, find, list, modelRef, av
       state.revision++;
       state.lastApplied = null;
       state.lastRollback = revision;
+      await publish(profile, state);
       return snapshot(state, profile.model);
     }),
   };

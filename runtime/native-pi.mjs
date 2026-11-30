@@ -47,7 +47,7 @@ export async function activeNativeTurn(tx, conversationId, now) {
   return Boolean(state.active && state.active.expires > now);
 }
 
-export function createNativeLedger({ harness, root, find, now }) {
+export function createNativeLedger({ root, find, definitionFor, now }) {
   function withAgent(id, action) {
     return root.commit(async tx => {
       const profile = await find(tx, id);
@@ -59,8 +59,8 @@ export function createNativeLedger({ harness, root, find, now }) {
     async begin({ id, sessionId, entryId, text, scriptable }) {
       const requestId = key(sessionId, entryId);
       publicText(text, 32000);
-      const conversationId = await withAgent(id, (_tx, conversationId) => conversationId);
-      const evaluated = await evaluateForChat(harness, conversationId, scriptable === true ? text : null);
+      const definition = await definitionFor(id);
+      const evaluated = await evaluateForChat(definition, scriptable === true ? text : null);
       return withAgent(id, async (tx, conversationId) => {
         const state = await tx.doc(ledger, conversationId);
         const saved = await tx.submissionByRequest(conversationId, requestId);

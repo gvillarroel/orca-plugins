@@ -96,9 +96,9 @@ export default function activate(orca) {
     const managedOnline = local.status === 'fulfilled';
     return { agents, warnings, managedOnline, localSetup: process.platform === 'win32',
       runtimeVersion: managedOnline ? local.value.runtimeVersion ?? '' : '',
+      needsServiceUpdate: process.platform === 'win32' && managedOnline && local.value.agentFileVersion !== 1,
       models: managedOnline ? (local.value.models ?? ['demo']) : [],
-      managementVersion: managedOnline && local.value.managementVersion === 1 ? 1 : 0,
-      recruitmentVersion: managedOnline && local.value.recruitmentVersion === 1 ? 1 : 0 };
+      managementVersion: managedOnline && local.value.managementVersion === 1 ? 1 : 0 };
   }));
   async function profile({ id }, { signal }) {
     try {
@@ -119,7 +119,7 @@ export default function activate(orca) {
     const agent = await profile({ id }, context);
     return openNative(agent, { newChat: newChat === true, reviewId });
   });
-  for (const name of ['agents.create', 'agents.update', 'agents.delete', 'agents.draft', 'agents.draftStatus', 'evolution.get',
+  for (const name of ['agents.update', 'agents.delete', 'evolution.get',
     'evolution.propose', 'evolution.apply', 'evolution.rollback', 'chat.read', 'chat.send']) {
     orca.panels.handle(name, async (params, { signal }) => {
       if (!params || typeof params !== 'object') throw new Error('Missing request parameters.');

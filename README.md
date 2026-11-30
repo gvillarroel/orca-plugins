@@ -10,7 +10,13 @@ Para encontrar los plugins de este repositorio, abre **Settings → Plugins → 
 
 ## Crear agentes con Pi
 
-En **+ Recruit**, describe el agente, pulsa **Draft with Pi** y revisa su nombre, ID e instrucciones. **Recruit agent** lo registra y abre su chat. Los agentes nuevos usan por defecto el modelo configurado en Pi (`pi`). También puedes pedirle a Pi desde una conversación normal «Crea un agente durable de inventario llamado Conservadora Aurora». Su herramienta `create_durable_agent` lo registra y **Refresh** lo muestra en Orca.
+En un chat normal de Pi, también dentro de Orca, escribe el comando de la skill con la tarea que tendrá el agente.
+
+```text
+/skill:recruit Crea a Conservadora Aurora, con ID conservadora-aurora. Lleva el inventario del museo y consulta la ficha de cada obra antes de indicar su sala.
+```
+
+Pi genera las instrucciones y devuelve el ID y la ruta de `agent.json`. En Windows, este ejemplo crea `%USERPROFILE%\.pi-durable-orca\agents\conservadora-aurora\agent.json`. El listado **Pi Durable → Agents** se actualiza solo. Selecciona **Conservadora Aurora** para enviarle mensajes en su propio chat. [Skill de reclutamiento](integrations/pi-durable-provider/skills/recruit/SKILL.md)
 
 El chat nativo usa las instrucciones, skills y herramientas que Pi carga en el workspace. Lo probamos con un museo ficticio, una herramienta que consulta la sala de una obra y una skill que añade un sello de catálogo. [Escenarios probados y cómo repetirlos](docs/pi-durable/escenarios.md)
 

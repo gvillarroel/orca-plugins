@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,6 +20,7 @@ async function setup(t, env = {}, prepare) {
     await rm(dataDir, { recursive: true, force: true });
   });
   return {
+    dataDir,
     get manager() { return manager; },
     async reopen(nextEnv = env) {
       await manager.close();
@@ -40,10 +41,71 @@ async function settled(manager, id) {
   assert.fail('Chat did not settle: ' + JSON.stringify(state));
 }
 
+test('recruitment publishes one usable definition and failed writes can be retried without registering a phantom', async t => {
+  const db = await setup(t);
+  const agentsDir = join(db.dataDir, 'agents');
+  await writeFile(agentsDir, 'filesystem fixture');
+  const request = { id: 'con', name: 'Conservator', instructions: 'Catalog the museum.', model: 'pi', requestId: 'recruit-1' };
+  await assert.rejects(db.manager.create(request));
+  assert.deepEqual(await db.manager.list(), []);
+  await rm(agentsDir);
+  const [profile, duplicate] = await Promise.all([db.manager.create(request), db.manager.create(request)]);
+  assert.deepEqual(profile, duplicate);
+  assert.equal(profile.agentFile, join(agentsDir, '~con', 'agent.json'));
+  const raw = await readFile(profile.agentFile, 'utf8');
+  const definition = JSON.parse(raw);
+  assert.equal(definition.id, request.id);
+  assert.equal(definition.instructions, request.instructions);
+  assert.match(definition.script, /function respond\(text\)/);
+  // A definition changed outside the service cannot supply different instructions or behavior.
+  await writeFile(profile.agentFile, raw.replace('Catalog the museum.', 'Changed on disk.'));
+  await assert.rejects(db.manager.profile(request), /managed agent file/);
+  const turn = { id: request.id, sessionId: 'museum', entryId: 'first', text: 'Open', scriptable: true };
+  await assert.rejects(db.manager.native.begin(turn), /managed agent file/);
+  assert.deepEqual((await db.manager.chat(request)).messages, []);
+  // Simulate a process exit after a separate ID's file was renamed but before its SQLite commit.
+  const orphan = join(agentsDir, 'orphan');
+  await mkdir(orphan);
+  await writeFile(join(orphan, 'agent.json'), JSON.stringify({ ...definition, id: 'orphan' }));
+  await db.reopen();
+  assert.equal(await readFile(profile.agentFile, 'utf8'), raw);
+  await assert.rejects(readFile(join(orphan, 'agent.json')), { code: 'ENOENT' });
+  assert.deepEqual(await db.manager.native.begin(turn), { status: 'route' });
+  await db.manager.native.finish({ ...turn, text: 'Open for visitors.', provider: 'museum-fixture', model: 'curator' });
+  assert.equal((await db.manager.chat(request)).messages.at(-1).text, 'Open for visitors.');
+  await db.manager.delete({ id: request.id, requestId: 'retire' });
+  await assert.rejects(readFile(profile.agentFile), { code: 'ENOENT' });
+  await db.reopen();
+  await assert.rejects(db.manager.create(request), /deleted/);
+});
+
+test('agent files stay in managed directories and recovery preserves other definitions', async t => {
+  const db = await setup(t);
+  const unrelated = join(db.dataDir, 'backup');
+  await mkdir(unrelated);
+  const outside = join(unrelated, 'agent.json');
+  const raw = JSON.stringify({ version: 1, id: 'unmanaged', script: 'archived code' });
+  await writeFile(outside, raw);
+  const agents = join(db.dataDir, 'agents');
+  await mkdir(agents);
+  const backupLink = join(agents, 'linked');
+  await symlink(unrelated, backupLink, 'junction');
+  await assert.rejects(db.manager.create({ id: 'linked', name: 'Linked agent' }), /regular directory/);
+  assert.deepEqual(await db.manager.list(), []);
+  const other = join(agents, 'unmanaged');
+  await mkdir(other);
+  await writeFile(join(other, 'agent.json'), raw);
+  await db.reopen();
+  await assert.rejects(db.manager.create({ name: 'Another agent', id: 'unmanaged' }), /different agent file/);
+  assert.equal(await readFile(join(other, 'agent.json'), 'utf8'), raw);
+  assert.equal(await readFile(outside, 'utf8'), raw);
+});
+
 test('creates, edits and reopens distinct agent profiles, validating IDs and models', async (t) => {
   const db = await setup(t, { ANTHROPIC_API_KEY: 'offline-fixture' });
   const a = await db.manager.create({ name: 'Reviewer', id: 'review', instructions: 'Read carefully.' });
-  assert.deepEqual(a, { id: 'review', name: 'Reviewer', instructions: 'Read carefully.', model: 'demo', managed: true });
+  assert.deepEqual(a, { id: 'review', name: 'Reviewer', instructions: 'Read carefully.', model: 'demo', managed: true,
+    agentFile: join(db.dataDir, 'agents', 'review', 'agent.json') });
   const b = await db.manager.create({ name: 'Reviewer', id: '' });
   assert.notEqual(b.id, a.id);
   assert.match(b.id, /^[a-z0-9-]{1,64}$/);
@@ -56,7 +118,7 @@ test('creates, edits and reopens distinct agent profiles, validating IDs and mod
   await db.manager.update({ id: 'review', name: 'Updated', instructions: 'Use examples.', model: 'anthropic/claude-sonnet-4-6' });
   await db.reopen();
   assert.deepEqual((await db.manager.list()).find((p) => p.id === 'review'), {
-    id: 'review', name: 'Updated', model: 'anthropic/claude-sonnet-4-6', instructions: 'Use examples.', managed: true,
+    id: 'review', name: 'Updated', model: 'anthropic/claude-sonnet-4-6', instructions: 'Use examples.', managed: true, agentFile: a.agentFile,
   });
   assert.equal((await db.manager.list()).length, 3);
   await assert.rejects(db.manager.chat({ id: 'absent' }), /not found/);
@@ -305,9 +367,14 @@ test('an earlier profile with an unlisted provider model can still be renamed, e
     }
   }
   const { manager } = await setup(t, { OPENAI_API_KEY: 'offline-test-key' }, seed);
+  const { agentFile } = await manager.profile({ id: 'old' });
+  const migrated = JSON.parse(await readFile(agentFile, 'utf8'));
+  assert.equal(migrated.instructions, 'Legacy instructions.');
+  assert.equal(migrated.revision, 1);
   assert(!manager.availableModels().includes(legacyModel));
   await manager.update({ id: 'old', name: 'Renamed' });
   await manager.update({ id: 'old', instructions: 'New legacy instructions.', model: legacyModel });
+  assert.equal(JSON.parse(await readFile(agentFile, 'utf8')).instructions, 'New legacy instructions.');
   let requestedModel;
   t.mock.method(globalThis, 'fetch', async (_url, opts) => {
     requestedModel = JSON.parse(opts.body).model;

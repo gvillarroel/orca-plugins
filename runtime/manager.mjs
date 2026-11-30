@@ -9,10 +9,11 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { configure, createRegistry, defineDoc, Harness, InboxDoc, LiveDoc } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { acceptNativeResults, cancelNativeTurn, nativeContext, nativeExtension, pendingNativeRound, prepareNativeInput } from './native-tools.mjs';
-import { commitScriptReply, createEvolutionManager, evaluateForChat, evolutionIsRunning } from './evolution-state.mjs';
+import { commitScriptReply, createEvolutionManager, evaluateForChat, evolutionIsRunning, scriptDoc } from './evolution-state.mjs';
 import { demoEvolutionReply } from './evolution.mjs';
 import { activeNativeTurn, createNativeLedger } from './native-pi.mjs';
 import { createRecruitment } from './recruitment.mjs';
+import { agentFilePath, loadAgentFile, publishAgentFile, recoverAgentFiles, retireAgentFile } from './agent-files.mjs';
 
 const rosterDoc = defineDoc({
   kind: 'orca.agent-roster', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
@@ -46,10 +47,6 @@ function findProfile(roster, id) {
   const profile = roster.agents.find((item) => item.id === id);
   if (!profile) throw invalid('Agent not found.', 404);
   return profile;
-}
-
-function publicProfile({ id, name, instructions, model }) {
-  return { id, name, instructions, model, managed: true };
 }
 
 function textContent(content) {
@@ -211,6 +208,21 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
   }
 
   const profiles = async () => (await harness.snapshot(rosterDoc, root.id, context)) ?? { agents: [] };
+  function publicProfile({ id, name, instructions, model }) {
+    return { id, name, instructions, model, managed: true, agentFile: agentFilePath(dataDir, id) };
+  }
+  const find = async (tx, id) => findProfile(await tx.doc(rosterDoc, root.id), id);
+  const publish = (profile, state, options) => publishAgentFile(dataDir, profile, state, options);
+  async function publishProfile(tx, profile, options) {
+    await publish(profile, await tx.doc(scriptDoc, profile.conversationId), options);
+    return publicProfile(profile);
+  }
+  function definitionFor(id) {
+    return root.commit(async tx => {
+      const profile = await find(tx, id);
+      return loadAgentFile(dataDir, profile, await tx.doc(scriptDoc, profile.conversationId));
+    }, context);
+  }
   function availableModels() {
     return supportedModels.filter((model) => model === 'demo' || env[keys[model.split('/')[0]]]?.trim());
   }
@@ -237,17 +249,24 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
   }
 
   const evolution = createEvolutionManager({
-    root, harness, now, find: async (tx, id) => findProfile(await tx.doc(rosterDoc, root.id), id),
+    root, harness, now, find, publish,
     list: async () => (await profiles()).agents, availableModels: () => ['pi', ...availableModels()], redact: redactError,
     modelRef: model => model === 'demo' ? { provider: 'faux', modelId: 'faux-script-editor' } : modelRef(model, models),
   });
-  try { await evolution.recover(); }
+  try {
+    await root.commit(async tx => {
+      const { agents } = await tx.doc(rosterDoc, root.id);
+      await recoverAgentFiles(dataDir, new Set(agents.map(profile => profile.id)));
+      for (const profile of agents) await publishProfile(tx, profile);
+    }, context);
+    await evolution.recover();
+  }
   catch (error) { await evolution.close(); await harness.close(context); throw error; }
 
   const recruitment = createRecruitment();
   return {
     availableModels,
-    native: createNativeLedger({ harness, root, now, find: async (tx, id) => findProfile(await tx.doc(rosterDoc, root.id), id) }),
+    native: createNativeLedger({ root, find, definitionFor, now }),
     recruitment,
     evolution,
 
@@ -270,7 +289,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
     },
 
     async profile({ id }) {
-      return publicProfile(findProfile(await profiles(), id));
+      return publicProfile(await definitionFor(id));
     },
 
     async create({ name, id, instructions = '', model = 'demo', requestId }) {
@@ -294,7 +313,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
           const existing = roster.agents.find((item) => item.recruitment?.requestId === requestId);
           if (existing) {
             if (existing.recruitment.fingerprint !== fingerprint) throw invalid('This request ID was used for a different agent.', 409);
-            return publicProfile(existing);
+            return publishProfile(tx, existing);
           }
         }
         const stableId = requestedId ?? randomUUID();
@@ -308,7 +327,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
         const item = { id: stableId, name, instructions, model, conversationId: conversation.id };
         if (requestId !== undefined) item.recruitment = { requestId, fingerprint };
         roster.agents.push(item);
-        return publicProfile(item);
+        return publishProfile(tx, item, { creating: true });
       }, context);
     },
 
@@ -337,6 +356,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
         roster.retired ??= [];
         roster.retired.push(retired);
         roster.agents.splice(roster.agents.findIndex((item) => item.id === id), 1);
+        await retireAgentFile(dataDir, id);
         return { id, deleted: true };
       }, context);
     },
@@ -364,7 +384,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
           }
           await configure(tx, profile.conversationId, changes);
         }
-        return publicProfile(profile);
+        return publishProfile(tx, profile);
       }, context);
     },
 
@@ -425,7 +445,7 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
       const grant = nativeContext(nativeTools, nativeSystem);
       string(requestId, 'Request ID', 160);
       const conv = await conversationFor(id);
-      const evaluated = await evaluateForChat(harness, conv.id, input);
+      const evaluated = await evaluateForChat(await definitionFor(id), input);
       await conv.commit(async (tx) => {
         const profile = findProfile(await tx.doc(rosterDoc, root.id), id);
         if (profile.model === 'pi') throw invalid('Open this agent in its native Pi Chat tab to send a message.', 422);

@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { recruitAgent } from '../integrations/pi-durable-provider/recruit.mjs';
 import { allowedCalls, claimHandoff, nativeCatalog } from '../integrations/pi-durable-provider/tools.mjs';
 import { durableInput, replyToTurn, turnSignature } from '../integrations/pi-durable-provider/turn.mjs';
+import { resolvePiCommand } from '../plugins/pi-durable/pi-command.mjs';
 
 const model = { id: 'reviewer', input: ['text'] };
 const vision = { ...model, input: ['text', 'image'] };
@@ -14,6 +19,55 @@ const text = (value) => ({ type: 'text', text: value });
 const picture = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' };
 const inputFor = (messages, selected = model, session = 's1') =>
   durableInput(selected, session, messages, turnSignature(messages));
+
+test('recruit requires agent files and binds retries to the same Pi tool call', async () => {
+  const expected = { id: 'curator', name: 'Curator', instructions: 'Catalog works.' };
+  const attempts = [];
+  let version;
+  const file = join(tmpdir(), 'curator', 'agent.json');
+  const call = async (method, params) => {
+    if (method === 'agents.list') return { agentFileVersion: version };
+    assert.equal(method, 'agents.create');
+    attempts.push(params);
+    return { ...expected, agentFile: file };
+  };
+  const run = session => recruitAgent(expected, session, 'create-1', undefined, call);
+  await assert.rejects(run('s1'), /Set up local Pi/);
+  assert.equal(attempts.length, 0);
+  version = 1;
+  assert.equal((await run('s1')).agentFile, file);
+  await run('s1');
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.equal(attempts[0].model, 'pi');
+  await run('s2');
+  assert.notEqual(attempts[0].requestId, attempts[2].requestId);
+});
+
+test('installing the companion exposes /skill:recruit to an empty Pi RPC chat', async t => {
+  const cli = await resolvePiCommand().catch(() => null);
+  if (!cli) return t.skip('Pi CLI is unavailable');
+  const run = promisify(execFile);
+  const home = await mkdtemp(join(tmpdir(), 'pi-recruit-command-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PI_CODING_AGENT_DIR: join(home, '.pi', 'agent') };
+  const opts = { cwd: home, env, timeout: 30000, windowsHide: true };
+  const pkg = fileURLToPath(new URL('../integrations/pi-durable-provider', import.meta.url));
+  const install = run(cli.command, [...cli.prefix, 'install', pkg], opts);
+  install.child.stdin.end();
+  try { await install; } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('Pi CLI is unavailable');
+    throw error;
+  }
+  const rpc = run(cli.command, [...cli.prefix, '--offline', '--mode', 'rpc', '--no-session', '--no-mcp'], opts);
+  rpc.child.stdin.end(JSON.stringify({ id: 'roster', type: 'get_commands' }) + '\n');
+  const { stdout } = await rpc;
+  const response = stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)).find(row => row.id === 'roster');
+  assert.equal(response?.success, true);
+  const skills = response.data.commands.filter(command => command.name === 'skill:recruit');
+  assert.equal(skills.length, 1);
+  assert.equal(skills[0].source, 'skill');
+  assert.equal(skills[0].sourceInfo.path, join(pkg, 'skills', 'recruit', 'SKILL.md'));
+});
 
 test('uses only new user turns and sends identical receipts on retries across Pi processes', () => {
   const current = [user('first'), { role: 'assistant', content: [text('reply')] },
