@@ -361,9 +361,17 @@ export async function openManager({ dataDir, env = process.env, now = Date.now }
       }, context);
     },
 
-    async update({ id, name, instructions, model }) {
+    async update({ id, name, instructions, model, expectedProfile }) {
       return root.commit(async (tx) => {
         const profile = findProfile(await tx.doc(rosterDoc, root.id), id);
+        if (expectedProfile !== undefined) {
+          const changes = { name, instructions, model };
+          for (const key of Object.keys(changes)) {
+            if (changes[key] !== undefined && changes[key] !== profile[key] && profile[key] !== expectedProfile?.[key]) {
+              throw invalid('The agent profile changed. Read the current profile before editing ' + key + '.', 409);
+            }
+          }
+        }
         if (name !== undefined) profile.name = string(name, 'Name', 96).trim();
         const changeInstructions = instructions !== undefined && instructions !== profile.instructions;
         const changeModel = model !== undefined && model !== profile.model;

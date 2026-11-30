@@ -11,13 +11,13 @@ Añade el catálogo una vez en el perfil de Orca que usas a diario. Después pue
 
 Pulsa **Open panel** o abre un workspace local y selecciona el icono de robot **Pi Durable** en la barra derecha.
 
-## Conectar tu Pi desde el panel de Orca en Windows
+## Conectar Pi en Windows
 
-Necesitas Orca Desktop 1.4.278 o posterior, Node.js 24 o posterior con npm y Git. Si ya usas Pi, elige un modelo que funcione en esa instalación. Si te falta Pi, el botón puede instalar Pi Coding Agent 1.4.0 cuando npm usa una carpeta de tu usuario que ya está en `PATH`. En otros casos el panel indica el comando manual. [Orca Desktop](https://github.com/stablyai/orca/releases/tag/v1.4.278) · [Node.js 24](https://nodejs.org/download/release/latest-v24.x/) · [Git para Windows](https://git-scm.com/install/windows)
+Necesitas Git, Orca Desktop 1.4.278 o posterior y Node.js 24 o posterior con npm. Si falta Pi, el instalador puede preparar Pi Coding Agent 1.4.0 cuando la carpeta global de npm pertenece a tu usuario y figura en `PATH`. [Orca Desktop](https://github.com/stablyai/orca/releases/tag/v1.4.278) · [Node.js 24](https://nodejs.org/download/release/latest-v24.x/) · [Git para Windows](https://git-scm.com/install/windows)
 
-1. En el panel **Agents**, pulsa **Set up local Pi**. Orca descarga el código del commit aprobado al instalar el plugin, instala las dependencias del servicio y registra la extensión en tu perfil local de Pi.
-2. Espera el mensaje de conexión. El servicio se ejecuta en segundo plano. Abre un chat nuevo de Pi para cargar la skill de reclutamiento. Puedes volver a pulsar **Set up local Pi** después de reiniciar Windows o al actualizar el plugin. Comprueba que **Pi** aparece en **Settings → Agents**.
-3. Si pasas de la versión 0.3.0 y sigue abierto el servicio anterior, pulsa **Ctrl+C** en la terminal donde lo iniciaste. Vuelve al panel y pulsa **Set up local Pi**. A partir del servicio 0.4.0, el instalador puede cerrar la versión anterior cuando terminen sus conversaciones, propuestas de agente y evoluciones en curso. Si registraste la extensión desde una carpeta personalizada, el panel te indicará qué ruta revisar. Los datos están en `%USERPROFILE%\.pi-durable-orca`.
+1. Pulsa **Search** en la barra superior de Orca. En **Jump to…**, escribe **Set up local Pi** y selecciona **Pi Durable: Set up local Pi** en **Actions & Settings**. El instalador verifica el commit aprobado en el catálogo, instala las dependencias, registra las skills y arranca el servicio local.
+2. Abre **Pi Durable → Agents**. Cuando el listado se conecte, abre un chat nuevo de Pi para usar las skills. Tras actualizar el plugin o reiniciar Windows, vuelve a ejecutar el mismo comando de la paleta. El instalador reutiliza tu perfil y los datos en `%USERPROFILE%\.pi-durable-orca`.
+3. Si actualizas desde 0.3.0 y su servicio sigue ejecutándose, usa **Ctrl+C** en la terminal que lo inició y vuelve a ejecutar el instalador. Desde el servicio 0.4.0, la actualización espera a que las conversaciones y evoluciones estén inactivas. Si Orca pide revisar el nuevo comando de la paleta al actualizar desde 0.5.0, revisa su nombre y confirma la actualización.
 
 ## Comprobar el primer chat
 
@@ -41,11 +41,11 @@ npm --version
 pi --version
 ```
 
-Para una primera instalación manual, descarga la versión en una carpeta estable y registra el proveedor desde la raíz de esa copia. Pi seguirá cargándolo desde allí. Si el botón del panel ya preparó esta carpeta, puedes pasar directamente al comando de arranque.
+Para una primera instalación manual, descarga la versión en una carpeta estable y registra el proveedor desde la raíz de esa copia. Pi seguirá cargándolo desde allí. Si el comando de la paleta ya preparó esta carpeta, puedes pasar directamente al comando de arranque.
 
 ```powershell
-$destino = Join-Path $env:LOCALAPPDATA 'Programs\Orca Pi Durable\0.5.0'
-git clone --single-branch --branch pi-durable-v0.5.0 https://github.com/gvillarroel/orca-plugins.git "$destino"
+$destino = Join-Path $env:LOCALAPPDATA 'Programs\Orca Pi Durable\0.6.0'
+git clone --single-branch --branch pi-durable-v0.6.0 https://github.com/gvillarroel/orca-plugins.git "$destino"
 Set-Location -LiteralPath $destino
 pi install ./integrations/pi-durable-provider
 npm --prefix ./runtime ci
@@ -54,7 +54,7 @@ npm --prefix ./runtime ci
 Inicia el servicio desde cualquier ventana de PowerShell y déjala abierta mientras usas los agentes. **Este mismo comando sirve después de reiniciar Windows.**
 
 ```powershell
-npm --prefix "$env:LOCALAPPDATA\Programs\Orca Pi Durable\0.5.0\runtime" start
+npm --prefix "$env:LOCALAPPDATA\Programs\Orca Pi Durable\0.6.0\runtime" start
 ```
 
 Espera el mensaje `Pi Durable is ready on this computer.` El servicio escucha en `127.0.0.1:47896`. Puedes detenerlo con **Ctrl+C**. Tus agentes y sus conversaciones se guardan en `%USERPROFILE%\.pi-durable-orca`. Si ya tenías una versión anterior, puedes actualizar la copia existente y conservar esos datos. [Actualizar una instalación anterior](../plugins/pi-durable/README.md#upgrade-an-existing-installation)
@@ -65,7 +65,7 @@ Espera el mensaje `Pi Durable is ready on this computer.` El servicio escucha en
 | --- | --- |
 | La búsqueda en **Settings → Plugins** no devuelve Pi Durable | Abre **… → Catalog sources…** en ese mismo perfil. Debe figurar **Orca Plugins**, con la URL de `gvillarroel/orca-plugins.git` y la rama `main`. Vuelve a **All** y busca de nuevo. |
 | Pi Durable figura como instalado, pero no ves el icono | Si su ficha muestra **Enable plugin**, púlsalo. Abre un workspace local y despliega la barra derecha. También puedes abrir el panel con el comando de abajo. |
-| El panel pide iniciar el servicio | Pulsa **Set up local Pi**. Si ya has iniciado el servicio manualmente, pulsa **Refresh**. Si el puerto está ocupado por otro proceso, el instalador muestra el problema y conserva el proceso en ejecución. |
+| El panel pide iniciar el servicio | Ejecuta **Pi Durable: Set up local Pi** desde la paleta. El listado se actualiza automáticamente al conectar. Si el puerto está ocupado por otro proceso, el instalador muestra el problema y conserva el proceso en ejecución. |
 | Ves tu agente, pero el chat nativo no se abre | Con el servicio en ejecución y al menos un agente creado, ejecuta `pi --list-models pi-durable`. Busca el ID de tu agente. Si falta, repite `pi install ./integrations/pi-durable-provider` desde la copia descargada y verifica que Orca usa esa instalación de Pi. |
 
 Con Orca Desktop abierto, este comando usa la ubicación habitual de Windows para abrir el panel en el workspace actual.

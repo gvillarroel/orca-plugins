@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pi-durable",
   "name": "Pi Durable",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "license": "MIT",
   "repository": "https://github.com/gvillarroel/orca-plugins",
   "description": "Browse agents recruited with Pi’s /skill:recruit command and open their native chats in your workspace.",
@@ -15,6 +15,9 @@
     { "kind": "agent:read" }, { "kind": "agent:launch" }
   ],
   "contributes": {
+    "commands": [
+      { "id": "setup-local-pi", "title": "Pi Durable: Set up local Pi" }
+    ],
     "panels": [
       { "id": "agents", "title": "Pi Durable", "icon": "bot", "entry": "panel.html", "ui": "html" }
     ],

@@ -1,8 +1,10 @@
 import { Type } from 'typebox';
 import { recruitAgent } from './recruit.mjs';
+import { registerLifecycle } from './lifecycle-tools.js';
 
 export default function registerRoster(pi) {
   if (process.env.ORCA_PI_DURABLE_AUTHOR === '1') return;
+  registerLifecycle(pi);
   pi.registerTool({
     name: 'create_durable_agent',
     label: 'Create Pi Durable agent',

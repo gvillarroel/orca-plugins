@@ -1,10 +1,10 @@
 # Orca Plugins
 
-**Pi Durable** añade un listado de agentes en inglés a Orca. Al seleccionar un agente local se abre **Pi Chat** en una pestaña central del workspace. **Details** muestra el historial guardado en SQLite y **Edit** permite cambiar las instrucciones, el nombre y el modelo conservando el identificador. [Guía completa de Pi Durable e instalación en inglés](plugins/pi-durable/README.md)
+**Pi Durable** muestra los agentes por nombre e ID en Orca. Selecciona uno para abrir su conversación. Reclutas y administras los agentes escribiendo comandos en un chat normal de Pi. [Guía de Pi Durable en inglés](plugins/pi-durable/README.md)
 
 ## Instalar Pi Durable
 
-Instala el plugin en tu perfil habitual de Orca y pulsa **Set up local Pi** en su panel. El botón conecta el proveedor y arranca el servicio local. [Guía de instalación en Windows](docs/instalacion.md)
+Instala el plugin en tu perfil habitual de Orca. En Windows, abre la paleta de comandos de Orca y ejecuta **Pi Durable: Set up local Pi** para conectar el proveedor y arrancar el servicio. [Guía de instalación en Windows](docs/instalacion.md)
 
 Para encontrar los plugins de este repositorio, abre **Settings → Plugins → … → Catalog sources…**. Añade `https://github.com/gvillarroel/orca-plugins.git` con la rama `main`. El catálogo aparecerá como **Orca Plugins**. [Actualizar una instalación anterior de Pi Durable](plugins/pi-durable/README.md#upgrade-an-existing-installation)
 
@@ -20,12 +20,21 @@ Pi genera las instrucciones y devuelve el ID y la ruta de `agent.json`. En Windo
 
 El chat nativo usa las instrucciones, skills y herramientas que Pi carga en el workspace. Lo probamos con un museo ficticio, una herramienta que consulta la sala de una obra y una skill que añade un sello de catálogo. [Escenarios probados y cómo repetirlos](docs/pi-durable/escenarios.md)
 
-## Evolucionar y borrar agentes
+## Administrar agentes desde Pi
 
-En **Details → Evolve** escribe un requisito y pulsa **Generate proposal**. Un agente editor recibe el código del agente seleccionado y prepara una nueva función JavaScript. Puedes elegir el modelo del editor por separado y usar **Add an example** para fijar un mensaje y la respuesta que esperas. El servicio ejecuta los ejemplos y comprueba que la propuesta conserve el comportamiento cubierto por las pruebas anteriores.
+En un chat normal de Pi, usa el ID que aparece debajo del nombre del agente en Orca.
 
-Con el editor `pi` puedes pedir una transformación nueva, por ejemplo «Añade un comando `/caps` que convierta su argumento a mayúsculas». Revisa **Proposed script** y **Passed checks**, y pulsa **Apply change**. **Active script → Restore previous script** recupera la versión anterior. El editor local `demo` también permite probar respuestas a frases exactas y comandos de conteo sin credenciales. [Guía de evolución](plugins/pi-durable/README.md#evolve-a-local-agent)
+| Tarea | Mensaje de ejemplo |
+| --- | --- |
+| Ver la ficha, el historial reciente y la revisión | `/skill:inspect-agent conservadora-aurora` |
+| Editar el perfil | `/skill:edit-agent conservadora-aurora Cambia su nombre a Guía Aurora y conserva sus instrucciones.` |
+| Pedir un cambio en el script | `/skill:evolve-agent conservadora-aurora Añade /caps para devolver su argumento en mayúsculas.` |
+| Consultar la propuesta | `/skill:evolve-agent conservadora-aurora status` |
+| Aplicar la propuesta revisada | `/skill:evolve-agent conservadora-aurora apply <token>` |
+| Restaurar el script anterior | `/skill:evolve-agent conservadora-aurora rollback <revisión-activa>` |
+| Revisar el agente que vas a borrar | `/skill:delete-agent conservadora-aurora` |
+| Confirmar el borrado | `/skill:delete-agent conservadora-aurora confirm` |
 
-Para borrar un agente local, abre **Details → Edit → Delete agent…** y confirma el nombre y el ID que muestra Orca. El agente desaparece del listado, deja de aceptar mensajes y su ID queda reservado. Los historiales previos se conservan en SQLite y en las pestañas de Orca.
+Pi devuelve el comando de aplicación con el token de la propuesta. Copia la línea que te da y envíala cuando quieras activar el cambio. Al borrar un agente, su fila y su archivo desaparecen. Los chats anteriores conservan los mensajes y el ID queda reservado. [Escenario de prueba](docs/pi-durable/escenarios.md)
 
 Cada plugin se distribuye desde su carpeta en `plugins/<id>/`. El catálogo raíz fija la versión, el commit y el hash de cada publicación. [Catálogo](orca-catalog.json) · [Licencia MIT](LICENSE)

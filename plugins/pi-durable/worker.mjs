@@ -18,9 +18,8 @@ function displayLabel(text, limit) {
   return text.slice(0, end) + '…';
 }
 
-function rosterSummary({ id, name, model, managed, online }) {
+function rosterSummary({ id, name, managed, online }) {
   const agent = { id, name: displayLabel(name, 200), managed };
-  if (typeof model === 'string') agent.model = displayLabel(model, 160);
   if (typeof online === 'boolean') agent.online = online;
   return agent;
 }
@@ -72,7 +71,7 @@ export function createRosterHandler(load) {
 }
 
 export default function activate(orca) {
-  registerSetup(orca);
+  const setupMessage = registerSetup(orca);
   async function external() {
     const { settings } = await orca.host.call('settings.get', {});
     const file = settings.connectionsFile?.trim() || '';
@@ -93,12 +92,10 @@ export default function activate(orca) {
         warnings.push(...(source.value.warnings ?? []));
       }
     }
-    const managedOnline = local.status === 'fulfilled';
-    return { agents, warnings, managedOnline, localSetup: process.platform === 'win32',
-      runtimeVersion: managedOnline ? local.value.runtimeVersion ?? '' : '',
-      needsServiceUpdate: process.platform === 'win32' && managedOnline && local.value.agentFileVersion !== 1,
-      models: managedOnline ? (local.value.models ?? ['demo']) : [],
-      managementVersion: managedOnline && local.value.managementVersion === 1 ? 1 : 0 };
+    if (process.platform === 'win32' && (local.status === 'rejected' || local.value.lifecycleVersion !== 1)) {
+      warnings.push(setupMessage() || 'Run “Pi Durable: Set up local Pi” from the Orca command palette to connect your local service.');
+    }
+    return { agents, warnings };
   }));
   async function profile({ id }, { signal }) {
     try {
@@ -113,19 +110,15 @@ export default function activate(orca) {
       return profile;
     }
   }
-  orca.panels.handle('agents.profile', profile);
   const openNative = createNativeChatHandler(orca);
   orca.panels.handle('chat.openNative', async ({ id, newChat, reviewId }, context) => {
     const agent = await profile({ id }, context);
     return openNative(agent, { newChat: newChat === true, reviewId });
   });
-  for (const name of ['agents.update', 'agents.delete', 'evolution.get',
-    'evolution.propose', 'evolution.apply', 'evolution.rollback', 'chat.read', 'chat.send']) {
+  for (const name of ['chat.read', 'chat.send']) {
     orca.panels.handle(name, async (params, { signal }) => {
-      if (!params || typeof params !== 'object') throw new Error('Missing request parameters.');
-      if (!String(params.id ?? '').startsWith('external:')) return callLocal(name, params, { signal });
-      if (name !== 'chat.read' && name !== 'chat.send') {
-        throw new Error('Edit this agent in the service that manages it.');
+      if (typeof params?.id !== 'string' || !params.id.startsWith('external:')) {
+        throw new Error('Open local agents in native Pi Chat.');
       }
       const { registry, file } = await external();
       const key = receiptKey(params.id, file);

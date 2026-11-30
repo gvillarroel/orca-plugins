@@ -16,6 +16,7 @@ const methods = new Map([
       agents: profiles.map(({ id, name, model, managed }) => ({ id, name, model, managed })),
       models: ['pi', ...manager.availableModels()],
       runtimeVersion: runtimePackage.version,
+      lifecycleVersion: 1,
       agentFileVersion: 1,
       stopForUpgradeVersion: 1,
       recruitmentVersion: 1,

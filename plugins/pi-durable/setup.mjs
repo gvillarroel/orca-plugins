@@ -237,22 +237,26 @@ export async function prepareTools(env, executeFile = run) {
 }
 
 export function registerSetup(orca, install = installLocalPi) {
-  const supported = process.platform === 'win32';
-  let state = { supported, status: 'idle', message: '' };
-  orca.panels.handle('setup.status', async () => state);
-  orca.panels.handle('setup.start', async () => {
-    if (!supported) throw new Error('Use the manual setup instructions for this platform.');
-    if (state.status !== 'running') {
-      state = { supported, status: 'running', message: 'Starting setup…' };
-      install(message => { state = { supported, status: 'running', message }; }).then(
-        () => { state = { supported, status: 'ready', message: 'Pi is connected and the local service is ready.' }; },
-        error => {
-          // External tools can write credential-bearing diagnostics. Expose only our own messages.
-          const message = error.cmd ? 'A setup command failed during: ' + state.message + ' Check the installation guide and retry.' : error.message;
-          state = { supported, status: 'error', message };
-        },
-      );
+  let running = false;
+  let message = '';
+  function report(next) {
+    message = next;
+    orca.log(next);
+  }
+  orca.commands.register('setup-local-pi', () => {
+    if (process.platform !== 'win32') {
+      report('Use the manual installation instructions for your platform.');
+      return message;
     }
-    return state;
+    if (running) return message;
+    running = true;
+    report('Starting local Pi setup…');
+    // Setup may outlive a command palette invocation. The roster and plugin log report progress.
+    Promise.resolve().then(() => install(report)).then(
+      () => report('Pi is connected and the local service is ready.'),
+      error => report(error.cmd ? 'Setup failed during: ' + message + ' Check the installation guide and retry.' : error.message),
+    ).finally(() => { running = false; });
+    return message;
   });
+  return () => message;
 }

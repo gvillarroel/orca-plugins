@@ -7,7 +7,7 @@ import activate, { createRosterHandler } from '../plugins/pi-durable/worker.mjs'
 
 const context = id => ({ panel: { id, surface: 'panel', contributionId: 'agents' }, signal: new AbortController().signal });
 
-test('management capability stays JSON-safe for older and offline local services', async t => {
+test('the panel exposes only discovery, native launch and external chat', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'orca-worker-test-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const variable = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
@@ -23,33 +23,27 @@ test('management capability stays JSON-safe for older and offline local services
   const connectionsFile = join(temp, 'registry.json');
   await writeFile(connectionsFile, JSON.stringify({ version: 1, services: [] }));
   const handlers = new Map();
-  activate({ panels: { handle: (name, handler) => handlers.set(name, handler) },
+  activate({ commands: { register: () => {} }, panels: { handle: (name, handler) => handlers.set(name, handler) },
     host: { call: async () => ({ settings: { connectionsFile } }) } });
-  for (const name of ['agents.create', 'agents.draft', 'agents.draftStatus']) assert.equal(handlers.has(name), false);
-  let response = { agents: [], models: ['demo'] };
+  assert.deepEqual([...handlers.keys()].sort(), ['agents.list', 'chat.openNative', 'chat.read', 'chat.send']);
+  let response = { agentFileVersion: 1, agents: [{ id: 'guide', name: 'Guide', managed: true, instructions: 'private' }] };
   t.mock.method(globalThis, 'fetch', async () => {
     if (!response) throw new Error('offline');
     return Response.json(response);
   });
   const list = () => handlers.get('agents.list')({}, context('worker-test'));
-  const check = async (online, version, needsServiceUpdate) => {
-    const page = await list();
-    assert.equal(page.managementVersion, version);
-    assert.equal(page.managedOnline, online);
-    assert.equal(page.needsServiceUpdate, needsServiceUpdate);
-    assert.deepEqual(page, JSON.parse(JSON.stringify(page)));
-  };
-  await check(true, 0, process.platform === 'win32');
-  response.managementVersion = 1;
-  // 0.4 can chat with Pi but cannot publish a recruited agent file.
-  response.models = ['demo', 'pi'];
-  await check(true, 1, process.platform === 'win32');
-  response.agentFileVersion = 1;
-  await check(true, 1, false);
+  const legacy = await list();
+  assert.deepEqual(legacy.agents, [{ id: 'guide', name: 'Guide', managed: true }]);
+  if (process.platform === 'win32') assert.match(legacy.warnings.join(' '), /command palette/);
+  response.lifecycleVersion = 1;
+  assert.deepEqual((await list()).warnings, []);
   response = null;
-  await check(false, 0, false);
-  for (const name of ['agents.delete', 'evolution.get', 'evolution.propose', 'evolution.apply', 'evolution.rollback']) {
-    await assert.rejects(handlers.get(name)({ id: 'external:some/agent' }, context('worker-test')), /service that manages/);
+  const offline = await list();
+  assert.deepEqual(offline.agents, []);
+  assert.ok(offline.warnings.length);
+  if (process.platform === 'win32') assert.match(offline.warnings.join(' '), /Set up local Pi/);
+  for (const method of ['chat.read', 'chat.send']) {
+    await assert.rejects(handlers.get(method)({ id: 'guide' }, context('worker-test')), /native Pi Chat/);
   }
 });
 
@@ -59,7 +53,7 @@ test('pages compact agent summaries in stable order within the Orca bridge limit
     id: 'external:owner/agent-' + i, name: oversized, model: oversized,
     managed: false, online: true, instructions: 'private instructions'
   }));
-  const metadata = { managedOnline: true, models: ['demo'], warnings: ['example warning'] };
+  const metadata = { warnings: ['example warning'] };
   let requests = 0;
   const list = createRosterHandler(async () => {
     requests++;
@@ -69,11 +63,9 @@ test('pages compact agent summaries in stable order within the Orca bridge limit
   const first = await list({}, windowA);
   assert.equal(first.agents.length, 200);
   assert.ok(first.nextCursor);
-  assert.deepEqual(first.models, metadata.models);
   assert.deepEqual(first.warnings, metadata.warnings);
-  assert.equal(first.managedOnline, true);
-  assert.deepEqual(Object.keys(first.agents[0]).sort(), ['id', 'managed', 'model', 'name', 'online']);
-  assert.ok(first.agents[0].name.endsWith('…') && first.agents[0].model.endsWith('…'));
+  assert.deepEqual(Object.keys(first.agents[0]).sort(), ['id', 'managed', 'name', 'online']);
+  assert.ok(first.agents[0].name.endsWith('…'));
   const originalIds = agents.map(agent => agent.id);
   agents[211].id = 'changed-after-read';
   agents.pop();
@@ -82,7 +74,7 @@ test('pages compact agent summaries in stable order within the Orca bridge limit
   assert.deepEqual(second, replay);
   const third = await list({ cursor: second.nextCursor }, windowA);
   assert.equal(third.nextCursor, undefined);
-  assert.equal(second.models, undefined);
+  assert.equal(second.warnings, undefined);
   const pages = [first, second, third];
   assert.deepEqual(pages.flatMap(p => p.agents.map(a => a.id)), originalIds);
   for (const response of pages) assert.ok(Buffer.byteLength(JSON.stringify(response)) < 1024 * 1024);

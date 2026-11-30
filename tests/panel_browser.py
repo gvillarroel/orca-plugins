@@ -23,35 +23,22 @@ class PanelTest(unittest.TestCase):
         self.page = context.new_page()
         self.el = self.page.locator
         self.online = True
-        self.local_setup = False
-        self.setup_started = False
-        self.models = ["demo"]
-        self.native_available = False
+        self.native_available = True
         self.native_review = None
         self.calls = []
-        self.storage = {}
-        self.management_version = 1
-        self.evolution = dict(revision=1, source="return original()", proposal=None, job=None,
-                              model="demo", canRollback=False)
-        self.evolution_reads = 0
-        self.reject_build = self.lose_proposal_ack = self.lose_delete_ack = False
+        self.messages = []
+        self.lose_ack = False
+        self.receipts = set()
         self.profiles = {
             "legacy": dict(id="legacy", name="Anterior", managed=True, model="legacy/model",
                            instructions="Instrucciones originales"),
             "external:s/a": dict(id="external:s/a", name="Externo", managed=False, online=False),
         }
         self.page.expose_function("request", self.request)
-        self.page.expose_function("storeKeys", lambda: list(self.storage))
-        self.page.expose_function("storeGet", lambda key: self.storage.get(key))
-        self.page.expose_function("storeSet", lambda key, value: self.storage.update({key: value}))
-        self.page.expose_function("storeDelete", lambda key: self.storage.pop(key, None))
 
     def open_panel(self):
         self.page.goto("about:blank")
-        self.page.evaluate("""window.orca = {
-          plugin: { request: window.request },
-          storage: { keys: storeKeys, get: storeGet, set: storeSet, delete: storeDelete }
-        }""")
+        self.page.evaluate("window.orca = {plugin: {request: window.request}}")
         self.page.set_content(PANEL.read_text(encoding="utf-8"))
         expect(self.el("html")).to_have_attribute("lang", "en")
         expect(self.page.get_by_role("heading", name="Agents", exact=True)).to_be_visible()
@@ -66,57 +53,10 @@ class PanelTest(unittest.TestCase):
             ]
             if args.get("cursor") == "2":
                 return {"agents": summaries[1:]}
-            result = {"agents": summaries[:1], "models": self.models, "managedOnline": self.online, "localSetup": self.local_setup,
-                      "managementVersion": self.management_version}
+            result = {"agents": summaries[:1], "warnings": [] if self.online else ["Start the local service."]}
             if len(summaries) > 1:
                 result["nextCursor"] = "2"
             return result
-        if method == "setup.start":
-            self.setup_started = True
-            return {"supported": True, "status": "running", "message": "Preparing the local service"}
-        if method == "setup.status":
-            if self.setup_started:
-                self.online = True
-                return {"supported": True, "status": "ready", "message": "Pi is connected"}
-            return {"supported": True, "status": "idle", "message": ""}
-        if method == "agents.update":
-            self.profiles[args["id"]].update(args)
-            return self.profiles[args["id"]]
-        if method == "agents.profile":
-            return self.profiles[args["id"]]
-        if method == "agents.delete":
-            self.profiles.pop(args["id"], None)
-            if self.lose_delete_ack:
-                self.lose_delete_ack = False
-                raise RuntimeError("Connection lost")
-            return {"id": args["id"], "deleted": True}
-        if method == "evolution.get":
-            self.evolution_reads += 1
-            job = self.evolution["job"]
-            if job and job["status"] == "running" and self.evolution_reads >= 2:
-                if self.reject_build:
-                    job.update(status="failed", error="Could not meet the requirement.")
-                else:
-                    self.evolution.update(job=None, proposal=dict(requestId=job["requestId"],
-                        requirement=job["requirement"], baseRevision=self.evolution["revision"],
-                        source="return count(words)", builder=job["builder"],
-                        checks=[dict(input="/words one two", expected="2"), dict(input="Hello", expected=None)]))
-            return self.evolution
-        if method == "evolution.propose":
-            if self.lose_proposal_ack:
-                self.lose_proposal_ack = False
-                raise RuntimeError("Delivery unconfirmed")
-            self.evolution_reads = 0
-            self.evolution["job"] = dict(requestId=args["requestId"], requirement=args["requirement"],
-                                         builder=args["builderModel"], status="running")
-            return self.evolution
-        if method == "evolution.apply":
-            self.evolution.update(revision=2, source=self.evolution["proposal"]["source"],
-                                  proposal=None, job=None, canRollback=True)
-            return self.evolution
-        if method == "evolution.rollback":
-            self.evolution.update(revision=3, source="return original()", proposal=None, job=None, canRollback=False)
-            return self.evolution
         if method == "chat.openNative":
             if self.native_review and args.get("reviewId") != self.native_review:
                 return {"status": "needsReview", "reviewId": self.native_review, "message": "Check your open tabs."}
@@ -124,7 +64,16 @@ class PanelTest(unittest.TestCase):
                 return {"status": "opened", "message": "Opened in Orca Chat.", "sessionId": "test-session"}
             raise RuntimeError("Install the Pi Durable provider to use Orca Chat.")
         if method == "chat.read":
-            return {"messages": [], "busy": False}
+            return {"messages": self.messages, "busy": False}
+        if method == "chat.send":
+            if args["requestId"] not in self.receipts:
+                self.receipts.add(args["requestId"])
+                self.messages.extend([{"role": "user", "text": args["text"]},
+                                      {"role": "assistant", "text": "Copied " + args["text"]}])
+            if self.lose_ack:
+                self.lose_ack = False
+                raise RuntimeError("Delivery unconfirmed")
+            return {"submissionId": "test"}
         raise AssertionError(method)
 
     def test_roster_discovers_new_recruits_without_refresh_and_opens_their_chat(self):
@@ -132,7 +81,6 @@ class PanelTest(unittest.TestCase):
         self.profiles.clear()
         self.open_panel()
         expect(self.el("#list-empty")).to_have_text("No agents available.")
-        expect(self.el("#roster")).to_contain_text("/skill:recruit")
         expect(self.page.get_by_role("button", name="Recruit")).to_have_count(0)
         self.profiles["harbor-guide"] = dict(id="harbor-guide", name="Harbor Guide", model="pi", managed=True)
         row = self.el("#agents .agent").filter(has_text="Harbor Guide")
@@ -160,168 +108,69 @@ class PanelTest(unittest.TestCase):
         expect(self.el("#filter")).to_have_value("legacy")
         expect(self.el("#filter")).to_be_focused()
 
-    def test_editing_a_recruited_agent_keeps_its_id(self):
-        self.open_panel()
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        self.el("#edit").click()
-        expect(self.el("#agent-id")).not_to_be_editable()
-        self.el("#agent-name").fill("Updated name")
-        self.el("#save").click()
-        expect(self.el("#chat-title")).to_have_text("Updated name")
-        self.assertEqual(self.profiles["legacy"]["name"], "Updated name")
-
-    def test_setup_refreshes_the_roster_and_opens_the_native_composer(self):
-        self.local_setup = True
-        self.online = False
-        self.native_available = True
-        self.profiles["legacy"]["model"] = "pi"
-        self.open_panel()
-        self.el("#setup-button").click()
-        expect(self.el("#setup-message")).to_contain_text("Pi is connected")
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        expect(self.el("#compose")).to_be_hidden()
-        self.el("#detail-native").click()
-        expect(self.el("#launch-status")).to_contain_text("Orca Chat")
-
-    def test_pagination_old_profiles_and_offline_service(self):
+    def test_each_row_only_opens_chat(self):
         self.open_panel()
         expect(self.el("#agents li")).to_have_count(2)
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        self.assertNotIn("agents.profile", [method for method, _ in self.calls])
-        self.el("#edit").click()
-        expect(self.el("#agent-instructions")).to_have_value("Instrucciones originales")
-        expect(self.el("#agent-model")).to_have_value("legacy/model")
-        self.online = False
-        self.el("#profile-back").click()
-        self.el("#chat-back").click()
-        expect(self.el("#list-warning")).to_contain_text("start the local service")
-        self.el("#agents button").filter(has_text="Externo").click()
-        self.el("#edit").click()
-        expect(self.el("#agent-model")).to_be_disabled()
-        expect(self.el("#save")).to_be_hidden()
-        self.assertEqual([args for method, args in self.calls if method == "agents.profile"], [{"id": "legacy"}])
+        expect(self.el("#agents button")).to_have_count(2)
+        expect(self.el("#roster button:visible")).to_have_count(3)  # Refresh and two agents.
+        for title in ["Details", "Edit", "Evolve", "Delete agent", "Set up local Pi"]:
+            expect(self.page.get_by_role("button", name=title)).to_have_count(0)
+        expect(self.el("#profile, #delete-confirm, #evolution, #local-setup")).to_have_count(0)
+        self.assertEqual({method for method, _ in self.calls}, {"agents.list"})
 
-    def test_managed_agent_selection_prefers_native_chat_and_details_reopens_durable_history(self):
-        self.native_available = True
-        self.open_panel()
-        self.el("#agents .agent").filter(has_text="Anterior").click()
-        expect(self.el("#launch-status")).to_have_text("Opened in Orca Chat.")
-        expect(self.el("#conversation")).to_be_hidden()
-        self.assertEqual([args for method, args in self.calls if method == "chat.openNative"], [{"id": "legacy"}])
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        expect(self.el("#chat-title")).to_have_text("Anterior")
-        expect(self.el("#launch-error")).to_be_hidden()
-        self.el("#chat-back").click()
+    def test_native_launch_failure_stays_in_list_for_retry(self):
         self.native_available = False
-        self.el("#agents .agent").filter(has_text="Anterior").click()
-        expect(self.el("#launch-error")).to_contain_text("Install the Pi Durable provider")
-        expect(self.el("#messages")).to_be_attached()
-
-    def test_uncertain_launch_requires_an_explicit_new_tab_request(self):
+        self.open_panel()
+        row = self.el("#agents .agent").filter(has_text="Anterior")
+        row.click()
+        expect(self.el("#launch-status")).to_contain_text("Install the Pi Durable provider")
+        expect(self.el("#roster")).to_be_visible()
+        expect(self.el("#compose")).to_be_hidden()
         self.native_available = True
-        self.native_review = "receipt-1"
+        row.click()
+        expect(self.el("#launch-status")).to_contain_text("Opened")
+        self.assertFalse(any(method == "chat.read" for method, _ in self.calls))
+
+    def test_uncertain_launch_requires_an_explicit_new_chat(self):
+        self.native_review = "recover-this-launch"
         self.open_panel()
         self.el("#agents .agent").filter(has_text="Anterior").click()
-        expect(self.el("#launch-status")).to_have_text("Check your open tabs.")
-        expect(self.el("#new-native")).to_be_visible()
+        expect(self.el("#launch-status")).to_contain_text("Check your open tabs")
+        self.assertEqual([args for method, args in self.calls if method == "chat.openNative"], [{"id": "legacy"}])
         self.el("#new-native").click()
+        expect(self.el("#launch-status")).to_contain_text("Opened")
+        self.assertIn(("chat.openNative", {"id": "legacy", "newChat": True, "reviewId": self.native_review}), self.calls)
         expect(self.el("#new-native")).to_be_hidden()
-        expect(self.el("#launch-status")).to_have_text("Opened in Orca Chat.")
-        self.assertEqual([args for method, args in self.calls if method == "chat.openNative"], [
-            {"id": "legacy"}, {"id": "legacy", "newChat": True, "reviewId": "receipt-1"},
-        ])
 
-
-    def open_evolution(self):
+    def test_offline_local_service_retains_external_roster_and_chat(self):
+        self.online = False
         self.open_panel()
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        self.el("#evolve").click()
-        expect(self.el("#requirement")).to_be_visible()
-
-    def test_review_apply_and_restore_an_evolution(self):
-        self.models.append("openai/gpt-4.1-mini")
-        self.open_evolution()
-        expect(self.el("#evolution-target")).to_contain_text("legacy")
-        expect(self.el("#builder-model")).to_have_value("demo")
-        self.el("#builder-model").select_option("openai/gpt-4.1-mini")
-        expect(self.el("#demo-example")).to_be_hidden()
-        self.el("#requirement").fill("Add a /words command that counts words.")
-        self.el("#acceptance-example summary").click()
-        self.el("#example-input").fill("/words real check")
-        self.el("#propose").click()
-        expect(self.el("#evolution-error")).to_contain_text("Complete both fields")
-        self.el("#example-reply").fill("2")
-        self.el("#propose").click()
-        expect(self.el("#propose")).to_be_disabled()
-        self.open_evolution()
-        expect(self.el("#checks li")).to_have_text(["/words one two → 2", "Hello → Continue normal chat"])
-        expect(self.el("#active-label")).to_contain_text("revision 1")
-        self.el("#candidate-script summary").click()
-        expect(self.el("#candidate-source")).to_have_text("return count(words)")
-        self.el("#apply").click()
-        expect(self.el("#active-label")).to_contain_text("revision 2")
-        self.el("#active-label").click()
-        self.el("#rollback").click()
-        expect(self.el("#active-label")).to_contain_text("revision 3")
-        expect(self.el("#active-source")).to_have_text("return original()")
-        proposals = [data for name, data in self.calls if name == "evolution.propose"]
-        self.assertEqual(len(proposals), 1)
-        self.assertEqual(proposals[0]["builderModel"], "openai/gpt-4.1-mini")
-        self.assertEqual(proposals[0]["acceptance"], [dict(input="/words real check", expected="2")])
-        self.assertIn(("evolution.apply", dict(id="legacy", requestId=proposals[0]["requestId"], baseRevision=1)), self.calls)
-        self.assertIn(("evolution.rollback", dict(id="legacy", revision=2)), self.calls)
-
-    def test_retry_evolution_after_unknown_delivery_and_known_failure(self):
-        self.open_evolution()
-        self.lose_proposal_ack = self.reject_build = True
-        self.el("#requirement").fill("Count words")
-        self.el("#propose").click()
-        expect(self.el("#evolution-error")).to_contain_text("Delivery unconfirmed")
-        self.open_evolution()
-        expect(self.el("#requirement")).to_have_value("Count words")
-        self.el("#propose").click()
-        expect(self.el("#evolution-error")).to_have_text("Could not meet the requirement.")
-        self.reject_build = False
-        self.el("#propose").click()
-        expect(self.el("#candidate")).to_be_visible()
-        ids = [data["requestId"] for name, data in self.calls if name == "evolution.propose"]
-        self.assertTrue(all("acceptance" not in data for name, data in self.calls if name == "evolution.propose"))
-        self.assertEqual(ids[0], ids[1])
-        self.assertNotEqual(ids[1], ids[2])
-
-    def test_delete_requires_confirmation_and_retries_the_same_agent(self):
-        self.open_panel()
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        self.el("#edit").click()
-        self.el("#delete").click()
-        expect(self.el("#delete-target")).to_have_text("Anterior · legacy")
-        expect(self.el("#delete-cancel")).to_be_focused()
-        self.el("#delete-cancel").click()
-        self.assertFalse(any(name == "agents.delete" for name, _ in self.calls))
-        self.el("#delete").click()
-        self.lose_delete_ack = True
-        self.el("#delete-yes").click()
-        expect(self.el("#delete-error")).to_contain_text("Connection lost")
-        self.el("#delete-yes").click()
-        expect(self.el("#launch-status")).to_have_text("Deleted legacy.")
+        expect(self.el("#list-warning")).to_contain_text("Start the local service")
         expect(self.el("#agents li")).to_have_count(1)
-        expect(self.el("#agents")).to_contain_text("Externo")
-        operations = [data for name, data in self.calls if name == "agents.delete"]
-        self.assertEqual(operations[0], operations[1])
+        self.el("#agents .agent").click()
+        expect(self.el("#chat-title")).to_have_text("Externo")
+        self.el("#prompt").fill("Hello")
+        expect(self.el("#send")).to_be_disabled()
+        expect(self.el("#send-state")).to_contain_text("offline")
+        self.el("#chat-back").click()
+        expect(self.el("#filter")).to_be_visible()
 
-    def test_external_agents_and_older_services_preserve_existing_controls(self):
-        self.management_version = None
-        self.open_panel()
-        self.page.get_by_role("button", name="Details for Anterior").click()
-        expect(self.el("#evolve")).to_be_hidden()
-        self.el("#edit").click()
-        expect(self.el("#delete")).to_be_hidden()
-        self.management_version = 1
+    def test_external_chat_retries_the_same_message_after_lost_acknowledgment(self):
+        self.profiles["external:s/a"]["online"] = True
+        self.lose_ack = True
         self.open_panel()
         self.el("#agents .agent").filter(has_text="Externo").click()
-        expect(self.el("#evolve")).to_be_hidden()
-        self.el("#edit").click()
-        expect(self.el("#delete")).to_be_hidden()
+        self.el("#prompt").fill("Harbor status")
+        self.el("#send").click()
+        expect(self.el("#retry-send")).to_be_visible()
+        self.el("#retry-send").click()
+        expect(self.el("#messages li")).to_have_count(2)
+        expect(self.el("#retry-send")).to_be_hidden()
+        expect(self.el("#messages li").last).to_contain_text("Copied Harbor status")
+        operations = [args for method, args in self.calls if method == "chat.send"]
+        self.assertEqual(len(operations), 2)
+        self.assertEqual(operations[0], operations[1])
+        self.assertEqual(operations[0]["id"], "external:s/a")
 
 
 if __name__ == "__main__":

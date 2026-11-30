@@ -112,6 +112,7 @@ test('serves authenticated profiles and chats, unlinks its descriptor and rotate
   assert.ok(list.body.models.includes('demo'));
   assert.equal(list.body.nativeChatVersion, 1);
   assert.equal(list.body.agentFileVersion, 1);
+  assert.equal(list.body.lifecycleVersion, 1);
   assert.deepEqual(await post(connection, 'agents.profile', { id: profile.id }), created);
   assert.deepEqual(await post(connection, 'unknown.method', {}), {
     status: 404, body: { code: 'unknown_operation', error: 'Unknown operation.' },

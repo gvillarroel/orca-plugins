@@ -43,7 +43,7 @@ test('recruit requires agent files and binds retries to the same Pi tool call', 
   assert.notEqual(attempts[0].requestId, attempts[2].requestId);
 });
 
-test('installing the companion exposes /skill:recruit to an empty Pi RPC chat', async t => {
+test('installing the companion exposes every lifecycle skill to an empty Pi RPC chat', async t => {
   const cli = await resolvePiCommand().catch(() => null);
   if (!cli) return t.skip('Pi CLI is unavailable');
   const run = promisify(execFile);
@@ -63,10 +63,12 @@ test('installing the companion exposes /skill:recruit to an empty Pi RPC chat', 
   const { stdout } = await rpc;
   const response = stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)).find(row => row.id === 'roster');
   assert.equal(response?.success, true);
-  const skills = response.data.commands.filter(command => command.name === 'skill:recruit');
-  assert.equal(skills.length, 1);
-  assert.equal(skills[0].source, 'skill');
-  assert.equal(skills[0].sourceInfo.path, join(pkg, 'skills', 'recruit', 'SKILL.md'));
+  for (const name of ['recruit', 'inspect-agent', 'edit-agent', 'evolve-agent', 'delete-agent']) {
+    const skills = response.data.commands.filter(command => command.name === 'skill:' + name);
+    assert.equal(skills.length, 1, name);
+    assert.equal(skills[0].source, 'skill');
+    assert.equal(skills[0].sourceInfo.path, join(pkg, 'skills', name, 'SKILL.md'));
+  }
 });
 
 test('uses only new user turns and sends identical receipts on retries across Pi processes', () => {

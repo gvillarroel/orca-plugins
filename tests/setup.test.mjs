@@ -5,13 +5,41 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { installLocalPi, prepareTools, verifiedCheckout } from '../plugins/pi-durable/setup.mjs';
+import { installLocalPi, prepareTools, registerSetup, verifiedCheckout } from '../plugins/pi-durable/setup.mjs';
 
 const exec = promisify(execFile);
 const version = '0.4.0';
 const ready = { runtimeVersion: version };
 const provider = join('integrations', 'pi-durable-provider');
 const quiet = () => {};
+
+test('the palette starts setup once, reports progress and permits a retry after a failed command', { skip: process.platform !== 'win32' }, async () => {
+  const commands = new Map(), log = [];
+  const orca = { commands: { register: (name, fn) => commands.set(name, fn) }, log: line => log.push(line) };
+  const attempts = [];
+  const status = registerSetup(orca, async report => {
+    const attempt = Promise.withResolvers();
+    attempts.push(attempt);
+    report('Registering Pi…');
+    await attempt.promise;
+  });
+  const start = commands.get('setup-local-pi');
+  assert.equal(status(), '');
+  start();
+  start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts.length, 1);
+  assert.equal(status(), 'Registering Pi…');
+  attempts[0].reject(Object.assign(new Error('private tool diagnostics'), { cmd: 'npm' }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(status(), /Setup failed during: Registering/);
+  assert.ok(!log.join(' ').includes('private tool diagnostics'));
+  start();
+  await new Promise(resolve => setImmediate(resolve));
+  attempts[1].resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(status(), /service is ready/);
+});
 
 async function directory(t) {
   const dir = await mkdtemp(join(tmpdir(), 'orca setup '));

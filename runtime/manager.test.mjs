@@ -41,6 +41,19 @@ async function settled(manager, id) {
   assert.fail('Chat did not settle: ' + JSON.stringify(state));
 }
 
+test('profile edits compare the reviewed fields, tolerate retries and preserve independent edits', async t => {
+  const { manager } = await setup(t);
+  const id = 'turns';
+  const original = await manager.create({ id, name: 'Dispatch', instructions: 'Log arrivals.' });
+  await manager.update({ id, name: 'Evening dispatch', expectedProfile: original });
+  const change = { id, instructions: 'Log arrivals and departures.', expectedProfile: original };
+  assert.equal((await manager.update(change)).name, 'Evening dispatch');
+  assert.equal((await manager.update(change)).instructions, change.instructions);
+  await assert.rejects(manager.update({ ...change, instructions: 'Lost update.' }),
+    error => error.statusCode === 409 && /read the current profile/i.test(error.message));
+  assert.equal((await manager.profile({ id })).instructions, change.instructions);
+});
+
 test('recruitment publishes one usable definition and failed writes can be retried without registering a phantom', async t => {
   const db = await setup(t);
   const agentsDir = join(db.dataDir, 'agents');

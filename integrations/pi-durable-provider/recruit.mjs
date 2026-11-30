@@ -5,7 +5,7 @@ export async function recruitAgent({ id, name, instructions }, sessionId, toolCa
   // A running 0.4 service would accept creation but only store the profile in SQLite.
   const service = await call('agents.list', { summary: true }, { signal });
   if (service.agentFileVersion !== 1) {
-    throw new Error('Update Pi Durable in Orca and select Set up local Pi before recruiting an agent with a managed file.');
+    throw new Error('Update Pi Durable in Orca, then run “Pi Durable: Set up local Pi” from Orca’s command palette.');
   }
   const key = JSON.stringify([sessionId, toolCallId]);
   const requestId = 'pi-recruit-' + createHash('sha256').update(key).digest('hex');

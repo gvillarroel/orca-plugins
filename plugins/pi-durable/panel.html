@@ -22,13 +22,12 @@
     body { margin: 0; overflow-wrap: anywhere; }
     main { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
     section { min-height: 0; overflow: auto; padding: 14px; }
-    h1, h2, p { margin: 0; }
+    h1, p { margin: 0; }
     h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.025em; }
-    h2 { font-size: 15px; }
-    button, input, select, textarea { font: inherit; color: inherit; }
+    button, input, textarea { font: inherit; color: inherit; }
     button { cursor: pointer; }
     button:disabled { opacity: .56; cursor: default; }
-    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    button:focus-visible, input:focus-visible, textarea:focus-visible {
       outline: 2px solid var(--orca-ring, var(--primary)); outline-offset: 2px;
     }
     .button {
@@ -45,29 +44,22 @@
       text-align: left; white-space: normal;
     }
     .link:hover:enabled { color: var(--fg); text-decoration: underline; }
-    .danger { color: var(--orca-destructive, light-dark(#aa2727, #ff9b9b)); }
-    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-    .subtle, small { color: var(--subtle); }
+    small { color: var(--subtle); }
     small { display: block; font-size: 12px; }
-    code, .mono { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: .91em; }
-    input, select, textarea {
+    .mono { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: .91em; }
+    input, textarea {
       width: 100%; min-width: 0; border: 1px solid var(--orca-input, var(--edge));
       border-radius: var(--radius); padding: 7px 9px; background: var(--bg);
     }
     textarea { display: block; resize: vertical; }
-    [readonly] { background: var(--surface); }
     label { display: block; margin-bottom: 4px; font-weight: 600; }
     .notice {
       margin: 10px 0 0; border-left: 2px solid var(--orca-ring, var(--subtle));
       padding: 4px 8px; white-space: pre-line; font-size: 12px;
     }
-    #local-setup summary { color: var(--subtle); cursor: pointer; }
-    #local-setup[open] summary { margin-bottom: 6px; }
     .tools { margin-top: 14px; }
     #agents { list-style: none; margin: 12px 0 0; padding: 0; }
-    #agents li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--edge); }
-    #agents li .agent { flex: 1; min-width: 0; border-bottom: 0; }
     .agent {
       display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 1px 8px;
       width: 100%; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0;
@@ -79,15 +71,6 @@
     #filter { margin-top: 14px; }
     .empty { margin: 16px 0 4px; color: var(--subtle); }
     .back { margin-bottom: 8px; }
-    #profile-form { display: grid; gap: 13px; margin-top: 16px; }
-    #profile-form small { margin-top: 3px; }
-    #evolution-form, #candidate { display: grid; gap: 10px; margin-top: 16px; }
-    #evolution details { margin-top: 10px; }
-    #evolution summary { cursor: pointer; font-weight: 600; }
-    #evolution pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: var(--surface); border-radius: var(--radius); }
-    #checks { margin: 0; padding-left: 20px; }
-    #checks li { margin-block: 4px; white-space: pre-wrap; }
-    #delete-confirm p { margin: 10px 0; }
     #conversation { display: flex; flex-direction: column; flex: 1; overflow: hidden; padding: 0; }
     .chat-head { padding: 10px 14px; border-bottom: 1px solid var(--edge); flex: none; }
     .chat-head .back { margin-bottom: 4px; }
@@ -114,93 +97,22 @@
 <main>
   <section id="roster" aria-labelledby="roster-title">
     <h1 id="roster-title" tabindex="-1">Agents</h1>
-    <small>Recruit in Pi Chat with <code>/skill:recruit &lt;prompt&gt;</code>.</small>
     <label class="sr" for="filter">Search by name or ID</label>
     <input id="filter" type="search" placeholder="Search by name or ID" autocomplete="off">
     <div class="row tools"><small id="count" role="status">Loading agents…</small><button class="link" id="refresh" type="button">Refresh</button></div>
     <p class="notice" id="list-warning" role="status" hidden></p>
-    <details id="local-setup" hidden>
-      <summary>Local Pi setup</summary>
-      <button class="button" id="setup-button" type="button">Set up local Pi</button>
-      <small id="setup-help">Installs Pi if missing, connects the extension and starts the local service for your account.</small>
-      <p class="notice" id="setup-message" role="status" hidden></p>
-    </details>
     <p id="launch-status" role="status" hidden></p>
     <button class="link" id="new-native" type="button" hidden>Start a new Orca chat</button>
     <ul id="agents" aria-label="Available agents"></ul>
     <p class="empty" id="list-empty" hidden></p>
   </section>
 
-  <section id="profile" aria-labelledby="profile-title" hidden>
-    <button class="link back" id="profile-back" type="button">← Conversation</button>
-    <h1 id="profile-title" tabindex="-1">Edit agent</h1>
-    <p class="notice" id="external-note" hidden>Edit this agent in the service that manages it.</p>
-    <p id="profile-loading" role="status" hidden></p>
-    <p class="notice" id="profile-error" role="alert" hidden></p>
-    <button class="link" id="retry-profile" type="button" hidden>Reload profile</button>
-    <form id="profile-form">
-      <div><label for="agent-name">Name</label><input id="agent-name" required maxlength="96" autocomplete="off"></div>
-      <div><label for="agent-id">ID</label><input class="mono" id="agent-id" readonly></div>
-      <div><label for="agent-model">Model</label><select class="mono" id="agent-model" required aria-describedby="model-hint"></select>
-        <small id="model-hint"></small></div>
-      <div><label for="agent-instructions">Instructions</label><textarea id="agent-instructions" rows="5" maxlength="16000" placeholder="Describe the task and how the agent should respond."></textarea></div>
-      <div class="row"><button class="button primary" id="save" type="submit">Save changes</button>
-        <button class="link danger" id="delete" type="button" hidden>Delete agent…</button></div>
-    </form>
-  </section>
-
-  <section id="delete-confirm" aria-labelledby="delete-title" hidden>
-    <h1 id="delete-title">Delete agent?</h1>
-    <p id="delete-target"></p>
-    <p>The local service will stop accepting messages for this ID and remove the agent from your roster. Orca keeps its existing chat transcripts. This ID cannot be reused.</p>
-    <div class="actions"><button class="button" type="button" id="delete-cancel">Cancel</button>
-      <button class="button danger" type="button" id="delete-yes">Delete agent</button></div>
-    <p class="notice" id="delete-error" role="alert" hidden></p>
-  </section>
-
-  <section id="evolution" aria-labelledby="evolution-title" hidden>
-    <button class="link back" id="evolution-back" type="button">← Conversation</button>
-    <h1 id="evolution-title" tabindex="-1">Evolve agent</h1>
-    <small id="evolution-target"></small>
-    <p class="notice" id="evolution-status" role="status" hidden></p>
-    <p class="notice" id="evolution-error" role="alert" hidden></p>
-    <button class="link" type="button" id="evolution-reload" hidden>Reload evolution</button>
-    <details id="active-script" hidden>
-      <summary id="active-label">Active script</summary>
-      <pre><code id="active-source"></code></pre>
-      <button class="button" id="rollback" type="button" hidden>Restore previous script</button>
-    </details>
-    <form id="evolution-form" hidden>
-      <div><label for="requirement">New requirement</label>
-        <textarea id="requirement" rows="3" required maxlength="3000" placeholder="What should this agent do?"></textarea></div>
-      <div><label for="builder-model">Builder model</label><select id="builder-model" required></select>
-        <small id="demo-example" hidden>Try “Add a /words command that counts words.”</small></div>
-      <details id="acceptance-example"><summary>Add an example</summary>
-        <label for="example-input">Message</label><textarea id="example-input" rows="2" maxlength="1000"></textarea>
-        <label for="example-reply">Expected reply</label><textarea id="example-reply" rows="2" maxlength="1000"></textarea>
-      </details>
-      <div><button class="button primary" type="submit" id="propose">Generate proposal</button></div>
-    </form>
-    <div id="candidate" hidden>
-      <h2>Proposed change</h2>
-      <p id="proposal-requirement"></p>
-      <small id="proposal-builder"></small>
-      <details id="candidate-script"><summary>Proposed script</summary><pre><code id="candidate-source"></code></pre></details>
-      <div><strong>Passed checks</strong><ul id="checks"></ul></div>
-      <div><button class="button primary" type="button" id="apply">Apply change</button></div>
-    </div>
-  </section>
-
   <section id="conversation" aria-labelledby="chat-title" hidden>
     <header class="chat-head">
       <button class="link back" id="chat-back" type="button">← Agents</button>
-      <div class="row"><h1 id="chat-title" tabindex="-1"></h1>
-        <div class="actions"><button class="button" id="evolve" type="button" hidden>Evolve</button>
-          <button class="button" id="edit" type="button">Edit</button></div></div>
+      <h1 id="chat-title" tabindex="-1"></h1>
       <small id="chat-id" class="mono"></small>
     </header>
-    <p class="notice" id="launch-error" role="status" hidden></p>
-    <button class="button" id="detail-native" type="button" hidden>Open Pi Chat</button>
     <div id="timeline" tabindex="0" aria-label="Conversation history">
       <p class="notice" id="history-limit" hidden>Showing recent messages. The service keeps the full conversation.</p>
       <ol id="messages" aria-label="Messages"></ol>
@@ -224,30 +136,18 @@
   const sends = new Set();
   const pending = new Map();
   let agents = [];
-  let models = ['demo'];
-  let managedOnline = false;
-  let canManage = false;
   let active = null;
   let view = 'roster';
   let listVersion = 0;
   let hasList = false;
   let rosterTimer;
   let rosterSignature;
-  let setupPoll;
-  let setupVersion = 0;
-  let profileSaving = false;
-  let profileVersion = 0;
   let chatVersion = 0;
   let selectionVersion = 0;
   let launchReview;
   let pollTimer;
   let history = null;
   let historyError = '';
-  let evolution = null;
-  let evolutionVersion = 0;
-  const evolutionDrafts = new Map();
-  const evolutionIntents = new Map();
-  const evolutionKey = id => 'evolve-' + id;
   let messageSignature;
   const utf8 = new TextEncoder();
 
@@ -276,10 +176,9 @@
     launchReview = null;
     $('new-native').hidden = true;
     chatVersion++;
-    profileVersion++;
     view = next;
-    evolutionVersion++;
-    for (const id of ['roster', 'profile', 'conversation', 'delete-confirm', 'evolution']) $(id).hidden = id !== next;
+    $('roster').hidden = next !== 'roster';
+    $('conversation').hidden = next !== 'conversation';
   }
 
   function addText(parent, tag, value, style) {
@@ -312,23 +211,18 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'agent';
+      button.title = 'Open chat with ' + (agent.name || agent.id);
       button.addEventListener('click', () => selectAgent(agent));
       addText(button, 'strong', agent.name || agent.id);
       addText(button, 'small', agent.id, 'mono');
       addText(button, 'span', stateLabel(agent), 'state');
       row.append(button);
-      if (agent.managed) {
-        const details = addText(row, 'button', 'Details', 'link');
-        details.type = 'button';
-        details.setAttribute('aria-label', 'Details for ' + (agent.name || agent.id));
-        details.addEventListener('click', () => openChat(agent));
-      }
       rows.append(row);
     }
     $('agents').replaceChildren(rows);
     if (focusedId) {
       const row = Array.from($('agents').children).find(row => row.dataset.agentId === focusedId);
-      if (row) row.querySelector(focused.classList.contains('agent') ? '.agent' : '.link')?.focus({ preventScroll: true });
+      if (row) row.querySelector('.agent')?.focus({ preventScroll: true });
       else $('filter').focus({ preventScroll: true });
     }
     $('count').textContent = term ? matches.length + ' of ' + agents.length :
@@ -355,18 +249,9 @@
       }
       if (version !== listVersion) return;
       agents = collected;
-      managedOnline = result.managedOnline !== false;
-      $('local-setup').hidden = !result.localSetup;
-      if (result.localSetup && (!managedOnline || result.needsServiceUpdate)) $('local-setup').open = true;
-      if (result.localSetup && !hasList) void checkSetup(false);
-      canManage = result.managementVersion === 1 && managedOnline;
-      models = [...new Set([...(result.models || []).filter((model) => typeof model === 'string' && model), 'demo'])];
       hasList = true;
       drawList();
-      const notices = [...(result.warnings || [])];
-      if (!managedOnline) notices.unshift(result.localSetup ? 'Select Set up local Pi to connect this panel.' : 'To see local agents, start the local service.');
-      else if (result.needsServiceUpdate) notices.unshift('Select Set up local Pi to update the service for this release.');
-      note('list-warning', notices.join('\n'));
+      note('list-warning', (result.warnings || []).join('\n'));
     } catch (error) {
       if (version !== listVersion) return;
       if (!hasList) $('count').textContent = 'Agent list unavailable';
@@ -385,113 +270,6 @@
     note('launch-status', '');
     $('roster-title').focus();
     loadList();
-  }
-
-  async function checkSetup(start, poll = false) {
-    const version = ++setupVersion;
-    clearTimeout(setupPoll);
-    $('setup-button').disabled = true;
-    try {
-      const state = await request(start ? 'setup.start' : 'setup.status', {});
-      if (version !== setupVersion) return;
-      $('local-setup').hidden = !state.supported;
-      note('setup-message', state.status === 'idle' ? '' : state.message);
-      $('setup-button').disabled = state.status === 'running';
-      if (state.status === 'running') setupPoll = setTimeout(() => checkSetup(false, true), 1000);
-      if ((start || poll) && state.status === 'ready') await loadList();
-    } catch (error) {
-      if (version !== setupVersion) return;
-      $('setup-button').disabled = false;
-      note('setup-message', detail(error));
-    }
-  }
-
-  async function openProfile(agent) {
-    active = agent;
-    show('profile');
-    const version = profileVersion;
-    const readOnly = !agent.managed;
-    const title = readOnly ? 'Agent profile' : 'Edit agent';
-    $('profile-title').textContent = title;
-    $('profile-title').focus();
-    $('profile-form').hidden = true;
-    $('retry-profile').hidden = true;
-    note('profile-error', '');
-    note('profile-loading', 'Loading profile…');
-    try {
-      let fields = agent;
-      if (agent.managed) {
-        fields = await request('agents.profile', { id: agent.id });
-        if (!fields || fields.id !== agent.id || typeof fields.instructions !== 'string') {
-          throw new Error('The service returned an incomplete profile. Update the local service and try again.');
-        }
-      }
-      if (version !== profileVersion) return;
-      drawProfile(fields, readOnly);
-    } catch (error) {
-      if (version !== profileVersion) return;
-      note('profile-error', 'Could not load the profile. ' + detail(error));
-      $('retry-profile').hidden = false;
-    } finally {
-      if (version === profileVersion) note('profile-loading', '');
-    }
-  }
-
-  function drawProfile(fields, readOnly) {
-    $('agent-name').value = fields.name || '';
-    $('agent-id').value = fields.id || '';
-    $('agent-instructions').value = fields.instructions || '';
-    const selected = fields.model || (readOnly ? '' : models.includes('pi') ? 'pi' : 'demo');
-    const choices = readOnly ? [] : [...models];
-    if (!choices.includes(selected)) choices.push(selected);
-    $('agent-model').replaceChildren(...choices.map(model => {
-      const label = model === 'pi' ? 'Pi (configured model)' :
-        !model ? 'Model unavailable' : !readOnly && !models.includes(model) ? model + ' (saved)' : model;
-      return new Option(label, model);
-    }));
-    $('agent-model').value = selected;
-    updateModelHint();
-    $('agent-model').disabled = readOnly;
-    $('model-hint').hidden = readOnly;
-    $('external-note').hidden = !readOnly;
-    for (const field of ['agent-name', 'agent-instructions']) $(field).readOnly = readOnly;
-    $('agent-instructions').placeholder = readOnly ? 'The service did not provide instructions.' : 'Describe the task and how the agent should respond.';
-    $('save').hidden = readOnly;
-    $('delete').hidden = !canManage || readOnly;
-    $('profile-form').hidden = false;
-  }
-
-  function updateModelHint() {
-    const selected = $('agent-model').value;
-    $('model-hint').textContent = selected === 'pi' ? 'Use the model configured in Pi for this workspace.' :
-      selected === 'demo' ? 'Echo your message locally without a model account.' : 'Use the provider configured in the local service.';
-  }
-
-  async function saveProfile(event) {
-    event.preventDefault();
-    if (profileSaving || $('save').disabled || $('profile-form').hidden || !active?.managed) return;
-    const name = $('agent-name').value.trim();
-    const model = $('agent-model').value.trim();
-    if (!name || !model) {
-      note('profile-error', 'Enter a name and select a model.');
-      $(name ? 'agent-model' : 'agent-name').focus();
-      return;
-    }
-    const data = { id: active.id, name, model, instructions: $('agent-instructions').value };
-    profileSaving = true;
-    $('profile-form').setAttribute('aria-busy', 'true');
-    $('profile-back').disabled = $('save').disabled = $('delete').disabled = true;
-    note('profile-error', '');
-    try {
-      const agent = await request('agents.update', data);
-      openChat(agent);
-    } catch (error) {
-      note('profile-error', 'Could not save the agent. ' + detail(error));
-    } finally {
-      profileSaving = false;
-      $('profile-form').removeAttribute('aria-busy');
-      $('profile-back').disabled = $('save').disabled = $('delete').disabled = false;
-    }
   }
 
   // Reuse an unacknowledged operation's ID, even after reopening the panel.
@@ -516,189 +294,6 @@
     } catch { /* The in-memory copy remains valid while the panel is open. */ }
   }
 
-  function confirmDeletion() {
-    if (!canManage || !active?.managed || profileSaving) return;
-    show('delete-confirm');
-    $('delete-target').textContent = active.name + ' · ' + active.id;
-    note('delete-error', '');
-    $('delete-cancel').focus();
-  }
-
-  async function deleteAgent() {
-    if (view !== 'delete-confirm' || !active?.managed || $('delete-yes').disabled) return;
-    const id = active.id;
-    $('delete-yes').disabled = $('delete-cancel').disabled = true;
-    note('delete-error', '');
-    try {
-      // A managed ID is retired forever. Reconfirming after a lost reply retries the same deletion.
-      const result = await request('agents.delete', { id, requestId: 'delete-' + id });
-      if (result?.id !== id || result.deleted !== true) throw new Error('The service did not confirm deletion.');
-      setPending(id, null);
-      drafts.delete(id);
-      evolutionDrafts.delete(id);
-      evolutionIntents.delete(id);
-      // Deletion is complete even if the panel's local draft store is unavailable.
-      try { await window.orca.storage.delete(evolutionKey(id)); } catch {}
-      agents = agents.filter(agent => agent.id !== id);
-      drawList();
-      openList();
-      note('launch-status', 'Deleted ' + id + '.');
-    } catch (error) {
-      note('delete-error', detail(error));
-    } finally {
-      $('delete-yes').disabled = $('delete-cancel').disabled = false;
-    }
-  }
-
-  function setEvolutionBusy(busy) {
-    for (const id of ['propose', 'requirement', 'builder-model', 'example-input', 'example-reply', 'apply', 'rollback']) {
-      $(id).disabled = busy;
-    }
-  }
-
-  function drawEvolution(result, message) {
-    evolution = result;
-    const { revision, source, proposal, job } = result;
-    const running = job?.status === 'running';
-    $('active-script').hidden = false;
-    $('active-label').textContent = 'Active script · revision ' + revision;
-    $('active-source').textContent = source;
-    $('rollback').hidden = !result.canRollback;
-    $('evolution-form').hidden = false;
-    $('candidate').hidden = !proposal || running;
-    $('evolution-reload').hidden = true;
-    if (proposal && !running) {
-      $('proposal-requirement').textContent = proposal.requirement;
-      $('proposal-builder').textContent = 'Built by ' + proposal.builder + ' from revision ' + proposal.baseRevision;
-      $('candidate-source').textContent = proposal.source;
-      const checks = proposal.checks.map(check => {
-        const item = document.createElement('li');
-        addText(item, 'code', check.input);
-        item.append(' → ');
-        addText(item, 'code', check.expected === null ? 'Continue normal chat' : check.expected);
-        return item;
-      });
-      $('checks').replaceChildren(...checks);
-    }
-    note('evolution-status', running ? 'Generating and testing the proposed script…' : message);
-    note('evolution-error', job?.status === 'failed' ? job.error || 'The builder could not complete this change.' : '');
-    setEvolutionBusy(running);
-    $('propose').textContent = job?.status === 'failed' ? 'Try again' : 'Generate proposal';
-    if (job || proposal) {
-      if ([job?.requestId, proposal?.requestId].includes(evolutionIntents.get(active.id)?.requestId)) {
-        evolutionIntents.delete(active.id);
-      }
-    }
-    if (running) pollTimer = setTimeout(() => refreshEvolution(), 900);
-  }
-
-  async function refreshEvolution() {
-    clearTimeout(pollTimer);
-    const version = ++evolutionVersion;
-    const id = active.id;
-    try {
-      const [result, saved] = await Promise.all([
-        request('evolution.get', { id }),
-        evolution ? null : window.orca.storage.get(evolutionKey(id)),
-      ]);
-      if (version !== evolutionVersion) return;
-      if (!evolution) {
-        const matchesRevision = saved?.revision === result.revision;
-        if (matchesRevision && ![result.job?.requestId, result.proposal?.requestId].includes(saved.requestId)) {
-          evolutionIntents.set(id, saved);
-        }
-        const draft = evolutionDrafts.get(id);
-        $('requirement').value = draft?.text ?? result.job?.requirement ?? evolutionIntents.get(id)?.requirement ?? '';
-        const selected = draft?.model || (matchesRevision && saved.builderModel) || result.model;
-        $('builder-model').value = models.includes(selected) ? selected : 'demo';
-        const example = draft?.example ?? (matchesRevision && saved.acceptance?.[0]);
-        $('example-input').value = example?.input ?? '';
-        $('example-reply').value = example?.expected ?? '';
-        $('acceptance-example').open = !!($('example-input').value || $('example-reply').value);
-      }
-      $('demo-example').hidden = $('builder-model').value !== 'demo';
-      drawEvolution(result, result.proposal ? 'The proposed script is ready for review.' : '');
-    } catch (error) {
-      if (version !== evolutionVersion) return;
-      note('evolution-status', '');
-      note('evolution-error', 'Could not load this evolution. ' + detail(error));
-      $('evolution-reload').hidden = false;
-      setEvolutionBusy(true);
-    }
-  }
-
-  function openEvolution() {
-    if (!active?.managed || !canManage) return;
-    show('evolution');
-    evolution = null;
-    $('evolution-target').textContent = active.name + ' · ' + active.id;
-    $('evolution-title').focus();
-    $('active-script').open = $('candidate-script').open = false;
-    for (const id of ['evolution-form', 'active-script', 'candidate', 'evolution-reload']) $(id).hidden = true;
-    $('builder-model').replaceChildren(...models.map(name => new Option(name, name)));
-    note('evolution-status', 'Loading active script…');
-    note('evolution-error', '');
-    refreshEvolution();
-  }
-
-  async function changeEvolution(action) {
-    if (view !== 'evolution' || !evolution || $(action).disabled) return;
-    const id = active.id;
-    const version = ++evolutionVersion;
-    const params = { id };
-    if (action === 'propose') {
-      const requirement = $('requirement').value.trim();
-      if (!requirement) { $('requirement').focus(); return; }
-      const builderModel = $('builder-model').value;
-      const input = $('example-input').value, expected = $('example-reply').value;
-      if ((input || expected) && (!input.trim() || !expected.trim())) {
-        note('evolution-error', 'Complete both fields in the example, or clear them to continue.');
-        $('acceptance-example').open = true;
-        $(input.trim() ? 'example-reply' : 'example-input').focus();
-        return;
-      }
-      // Keep the same admission ID if the service accepted a proposal but the reply was lost.
-      const previous = evolutionIntents.get(id);
-      const oldExample = previous?.acceptance?.[0];
-      const intent = previous?.requirement === requirement && previous.builderModel === builderModel &&
-        previous.revision === evolution.revision && input === (oldExample?.input ?? '') &&
-        expected === (oldExample?.expected ?? '') ? previous :
-        { requirement, builderModel, requestId: requestId(), revision: evolution.revision,
-          acceptance: input ? [{ input, expected }] : [] };
-      evolutionIntents.set(id, intent);
-      Object.assign(params, { requirement, builderModel, requestId: intent.requestId });
-      if (input) params.acceptance = intent.acceptance;
-    } else if (action === 'apply') {
-      if (!evolution.proposal) return;
-      Object.assign(params, { requestId: evolution.proposal.requestId, baseRevision: evolution.proposal.baseRevision });
-    } else {
-      params.revision = evolution.revision;
-    }
-    clearTimeout(pollTimer);
-    setEvolutionBusy(true);
-    note('evolution-error', '');
-    note('evolution-status', action === 'propose' ? 'Sending requirement…' : 'Updating the active script…');
-    try {
-      if (action === 'propose') await window.orca.storage.set(evolutionKey(id), evolutionIntents.get(id));
-      const result = await request('evolution.' + action, params);
-      if (version !== evolutionVersion) return;
-      if (action === 'apply' || action === 'rollback') {
-        evolutionDrafts.delete(id);
-        $('requirement').value = '';
-        $('example-input').value = $('example-reply').value = '';
-        $('acceptance-example').open = false;
-      }
-      drawEvolution(result, action === 'propose' ? 'The proposed script is ready for review.' :
-        'Revision ' + result.revision + ' is now active.');
-    } catch (error) {
-      if (version !== evolutionVersion) return;
-      note('evolution-status', '');
-      note('evolution-error', detail(error));
-      $('evolution-reload').hidden = false;
-      setEvolutionBusy(false);
-    }
-  }
-
   async function selectAgent(agent, reviewId) {
     if (!agent.managed) return openChat(agent);
     if (view !== 'roster') return;
@@ -717,24 +312,18 @@
         $('new-native').hidden = false;
       }
     } catch (error) {
-      if (version === selectionVersion) openChat(agent, detail(error));
+      if (version === selectionVersion) note('launch-status', detail(error));
     }
   }
 
-  function openChat(agent, launchError = '') {
+  function openChat(agent) {
     active = agent;
     show('conversation');
-    note('launch-error', launchError);
     history = null;
     historyError = '';
     messageSignature = undefined;
     $('chat-title').textContent = agent.name || agent.id;
-    $('chat-id').textContent = agent.id + ' · ' + (agent.managed ? 'Managed' : 'External');
-    $('edit').textContent = agent.managed ? 'Edit' : 'View profile';
-    $('evolve').hidden = !agent.managed || !canManage;
-    const nativeOnly = agent.managed && agent.model === 'pi';
-    $('compose').hidden = nativeOnly;
-    $('detail-native').hidden = !nativeOnly;
+    $('chat-id').textContent = agent.id;
     $('prompt').value = pendingFor(agent.id)?.text || drafts.get(agent.id) || '';
     $('chat-title').focus();
     drawChat();
@@ -774,7 +363,7 @@
   function drawComposer() {
     const unresolved = pendingFor(active.id);
     const sending = sends.has(active.id);
-    const offline = !active.managed && active.online === false;
+    const offline = active.online === false;
     const blocked = !history || !!historyError || offline || !!history?.busy;
     $('prompt').readOnly = !!unresolved;
     const text = $('prompt').value.trim();
@@ -810,7 +399,7 @@
       historyError = 'Could not refresh the conversation. ' + detail(error);
     }
     drawChat();
-    pollTimer = setTimeout(readChat, history?.busy && !historyError ? 450 : 3500);
+    if (!document.hidden) pollTimer = setTimeout(readChat, history?.busy && !historyError ? 450 : 3500);
   }
 
   function requestId() {
@@ -846,43 +435,16 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearTimeout(rosterTimer);
+    if (document.hidden) { clearTimeout(rosterTimer); clearTimeout(pollTimer); }
     else if (view === 'roster') void loadList();
+    else void readChat();
   });
   $('filter').addEventListener('input', drawList);
   $('refresh').addEventListener('click', () => loadList());
-  $('detail-native').addEventListener('click', () => {
-    const agent = active;
-    openList();
-    void selectAgent(agent);
-  });
-  $('setup-button').addEventListener('click', () => checkSetup(true));
-  $('profile-back').addEventListener('click', () => openChat(active));
-  $('profile-form').addEventListener('submit', saveProfile);
-  $('agent-model').addEventListener('change', updateModelHint);
-  $('retry-profile').addEventListener('click', () => openProfile(active));
   $('chat-back').addEventListener('click', openList);
   $('new-native').addEventListener('click', () => {
     if (launchReview) selectAgent(launchReview.agent, launchReview.reviewId);
   });
-  $('edit').addEventListener('click', () => openProfile(active));
-  $('delete').addEventListener('click', confirmDeletion);
-  $('delete-cancel').addEventListener('click', () => openProfile(active));
-  $('delete-yes').addEventListener('click', deleteAgent);
-  $('evolve').addEventListener('click', openEvolution);
-  $('evolution-back').addEventListener('click', () => openChat(active));
-  $('evolution-reload').addEventListener('click', refreshEvolution);
-  function saveEvolutionDraft() {
-    evolutionDrafts.set(active.id, { text: $('requirement').value, model: $('builder-model').value,
-      example: { input: $('example-input').value, expected: $('example-reply').value } });
-    $('demo-example').hidden = $('builder-model').value !== 'demo';
-  }
-  $('requirement').addEventListener('input', saveEvolutionDraft);
-  $('builder-model').addEventListener('change', saveEvolutionDraft);
-  for (const id of ['example-input', 'example-reply']) $(id).addEventListener('input', saveEvolutionDraft);
-  $('evolution-form').addEventListener('submit', event => { event.preventDefault(); changeEvolution('propose'); });
-  $('apply').addEventListener('click', () => changeEvolution('apply'));
-  $('rollback').addEventListener('click', () => changeEvolution('rollback'));
   $('retry-read').addEventListener('click', readChat);
   $('retry-send').addEventListener('click', () => sendMessage(true));
   $('discard').addEventListener('click', () => {
