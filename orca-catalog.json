@@ -15,6 +15,32 @@
       "description": "Browse agents recruited with Pi’s /skill:recruit command and open their native chats in your workspace.",
       "releases": [
         {
+          "version": "0.6.0",
+          "commit": "e7a7bf024fedc69254c8a08220442660349dd0ba",
+          "contentHash": "533b6bd963115aa158e875bb4df9bfa2f08f271a0041c82548a797fe83144f7e",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.278",
+          "name": "Pi Durable",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Pi Durable"
+            },
+            {
+              "kind": "commands",
+              "name": "Pi Durable: Set up local Pi"
+            }
+          ],
+          "capabilities": [
+            "settings:own",
+            "storage:own",
+            "workspace:read",
+            "agent:read",
+            "agent:launch"
+          ],
+          "changelog": "Inspect, edit, evolve, restore and retire agents through Pi skills. The roster lists agents and opens their chats. Windows setup is available in the Orca command palette."
+        },
+        {
           "version": "0.5.0",
           "commit": "75031ce3dbb39ebb48ded7148c5454ae9cf40cf0",
           "contentHash": "4ca879907173503eb18ff89ed90e582f2f2eb58d4ba82c4767cfd9d41e453de8",
